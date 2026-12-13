@@ -113,92 +113,10 @@ jobs:
           if [ -n "$HOOK" ]; then curl -fsS -X POST "$HOOK" > /dev/null && echo "Website rebuild started"
           else echo "No CF_PAGES_DEPLOY_HOOK secret; skipping"; fi
 
-  # Arch Linux: build resona-bin from the published zip, sign it, and publish it with a signed
-  # repository index to the "arch" release, which serves as Resona's pacman repository:
-  #     [resona]
-  #     Server = https://github.com/n-xsi/resona/releases/download/arch
-  # Then also to the AUR, when the AUR_SSH_KEY secret is set.
+  # Arch Linux: the pacman repository (and the AUR). See arch.yml.
   arch:
     needs: publish
-    runs-on: ubuntu-latest
-    container: archlinux:latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build and sign the package
-        env:
-          SIGNING_KEY: ${{ secrets.ARCH_SIGNING_KEY }}
-        run: |
-          pacman -Syu --noconfirm --needed base-devel git openssh github-cli
-          version="${GITHUB_REF_NAME#v}"
-          sha=$(curl -fsSL "https://github.com/${{ github.repository }}/releases/download/$GITHUB_REF_NAME/resona-$version-linux-x86_64.zip.sha256" | cut -d' ' -f1)
-          useradd -m builder
-          mkdir /pkg && cp packaging/aur/PKGBUILD /pkg/
-          sed -i "s/@VERSION@/$version/; s/@SHA256@/$sha/" /pkg/PKGBUILD
-          chown -R builder /pkg
-          cd /pkg
-          # Installing the dependencies also checks that each one exists in Arch's repositories.
-          (. ./PKGBUILD && pacman -S --noconfirm --needed "${depends[@]}")
-          sudo -u builder makepkg -f --noconfirm
-          sudo -u builder makepkg --printsrcinfo > .SRCINFO
-
-          # Sign the package and the repository index with Resona's packaging key.
-          printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
-          key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
-          mkdir /repo && cp resona-bin-*.pkg.tar.zst /repo/
-          cd /repo
-          gpg --batch --yes --pinentry-mode loopback --passphrase '' --local-user "$key" --detach-sign resona-bin-*.pkg.tar.zst
-          repo-add --sign --key "$key" resona.db.tar.zst resona-bin-*.pkg.tar.zst
-          # GitHub release assets can't be symlinks: upload the index under the names pacman asks for.
-          for f in db files; do
-            rm -f "resona.$f" "resona.$f.sig"
-            cp "resona.$f.tar.zst" "resona.$f"
-            cp "resona.$f.tar.zst.sig" "resona.$f.sig"
-          done
-          ls -la /repo
-
-      - name: Publish the pacman repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          cd /repo
-          upload="resona.db resona.db.sig resona.files resona.files.sig $(ls resona-bin-*.pkg.tar.zst resona-bin-*.pkg.tar.zst.sig)"
-          if ! gh release view arch -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create arch -R "$GITHUB_REPOSITORY" --prerelease --latest=false --title "Arch Linux repository" \
-              --notes "Resona's pacman repository. These files are updated with each release; see the README's Arch Linux section to use it."
-          fi
-          gh release upload arch -R "$GITHUB_REPOSITORY" --clobber $upload
-          # Drop packages of earlier versions.
-          for old in $(gh release view arch -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'); do
-            case " $upload " in *" $old "*) ;; *) gh release delete-asset arch "$old" -R "$GITHUB_REPOSITORY" -y ;; esac
-          done
-
-      - name: Install from the repository, as a user would
-        run: |
-          pacman-key --init
-          pacman-key --add packaging/arch/resona.asc
-          pacman-key --lsign-key "$(gpg --show-keys --with-colons packaging/arch/resona.asc | awk -F: '/^fpr/ {print $10; exit}')"
-          printf '\n[resona]\nServer = https://github.com/%s/releases/download/arch\n' "$GITHUB_REPOSITORY" >> /etc/pacman.conf
-          pacman -Rns --noconfirm resona-bin 2>/dev/null || true
-          pacman -Sy --noconfirm resona-bin
-          pacman -Qi resona-bin | head -3
-          test -x /usr/bin/resona
-
-      - name: Publish to the AUR
-        env:
-          KEY: ${{ secrets.AUR_SSH_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then echo "No AUR_SSH_KEY secret; skipping"; exit 0; fi
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
-          ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts
-          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
-          git clone ssh://aur@aur.archlinux.org/resona-bin.git /aur
-          cp /pkg/PKGBUILD /pkg/.SRCINFO /aur/
-          cd /aur
-          git config user.name "n-xsi"
-          git config user.email "n-xsi@users.noreply.github.com"
-          git add PKGBUILD .SRCINFO
-          git diff --cached --quiet && { echo "AUR package already up to date"; exit 0; }
-          git commit -m "Update to ${GITHUB_REF_NAME#v}"
-          git push origin HEAD:master
+    uses: ./.github/workflows/arch.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
