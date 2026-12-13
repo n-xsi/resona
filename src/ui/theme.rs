@@ -105,61 +105,137 @@ pub mod ic {
     pub const VIEW_COVERS: &str = "\u{E80A}";
 }
 
-/// A font from the Windows fonts folder, mapped rather than read: only the parts actually drawn
-/// are ever loaded, and they don't count against Resona's own memory. The CJK fallbacks alone
-/// are 45 MB of files, almost none of which a typical library touches.
-fn load(defs: &mut FontDefinitions, key: &str, file: &str) -> bool {
-    let path = format!("C:\\Windows\\Fonts\\{file}");
-    let Ok(f) = std::fs::File::open(&path) else { return false };
-    // Safety: system fonts aren't modified while in use (Windows locks them).
+/// Maps a font file rather than reading it: only the parts actually drawn are ever loaded, and
+/// they don't count against Resona's own memory. The CJK fallbacks alone are 45 MB of files,
+/// almost none of which a typical library touches.
+fn load_file(defs: &mut FontDefinitions, key: &str, path: &std::path::Path, index: u32) -> bool {
+    let Ok(f) = std::fs::File::open(path) else { return false };
+    // Safety: installed fonts aren't rewritten while in use.
     let Ok(map) = (unsafe { memmap2::Mmap::map(&f) }) else { return false };
     // Fonts live as long as the app, so the mapping is never unmapped.
     let bytes: &'static [u8] = Box::leak(Box::new(map));
-    defs.font_data.insert(key.to_owned(), Arc::new(FontData::from_static(bytes)));
+    let mut data = FontData::from_static(bytes);
+    data.index = index;
+    defs.font_data.insert(key.to_owned(), Arc::new(data));
     true
+}
+
+/// The faces to use, by key in `FontDefinitions::font_data`.
+#[derive(Default)]
+struct Faces {
+    text: Vec<String>,
+    /// Wider script coverage for titles in other languages.
+    fallback: Vec<String>,
+    semibold: Option<String>,
+    bold: Option<String>,
+    icons: Option<String>,
+}
+
+/// Windows: Segoe UI Variable and Segoe Fluent Icons, from the system.
+fn windows_faces(defs: &mut FontDefinitions) -> Faces {
+    let mut load = |key: &str, file: &str| {
+        load_file(defs, key, std::path::Path::new(&format!("C:\\Windows\\Fonts\\{file}")), 0).then(|| key.to_owned())
+    };
+    let mut f = Faces::default();
+    f.text.extend([load("segvar", "SegUIVar.ttf"), load("segoe", "segoeui.ttf")].into_iter().flatten());
+    f.fallback.extend(
+        [
+            load("sym", "seguisym.ttf"),
+            load("jp", "YuGothM.ttc"),
+            load("kr", "malgun.ttf"),
+            load("zh", "msyh.ttc"),
+            load("ar", "arial.ttf"),
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    f.semibold = load("segsemi", "seguisb.ttf");
+    f.bold = load("segbold", "segoeuib.ttf");
+    f.icons = load("fluent", "SegoeIcons.ttf").or_else(|| load("fluent", "segmdl2.ttf"));
+    f
+}
+
+/// Fonts that ship with Resona where the Segoe fonts don't exist (Linux): Inter for text, and
+/// Resona's icon font (Phosphor icons at the Segoe code points `ic` uses; see assets/linux).
+#[cfg(not(windows))]
+fn bundled(name: &str) -> Option<&'static [u8]> {
+    Some(match name {
+        "Inter-Regular.ttf" => include_bytes!("../../assets/linux/Inter-Regular.ttf"),
+        "Inter-SemiBold.ttf" => include_bytes!("../../assets/linux/Inter-SemiBold.ttf"),
+        "Inter-Bold.ttf" => include_bytes!("../../assets/linux/Inter-Bold.ttf"),
+        "resona-icons.ttf" => include_bytes!("../../assets/linux/resona-icons.ttf"),
+        _ => return None,
+    })
+}
+
+/// On Windows the bundled fonts aren't built in; for previewing the Linux look,
+/// RESONA_BUNDLED_FONTS can name a folder that has them (assets/linux).
+#[cfg(windows)]
+fn bundled(name: &str) -> Option<&'static [u8]> {
+    let dir = std::env::var_os("RESONA_BUNDLED_FONTS")?;
+    let bytes = std::fs::read(std::path::Path::new(&dir).join(name)).ok()?;
+    Some(Box::leak(bytes.into_boxed_slice()))
+}
+
+/// Where a font that can draw `pattern` is installed, from fontconfig ("file", face index).
+fn fontconfig(pattern: &str) -> Option<(std::path::PathBuf, u32)> {
+    let out = std::process::Command::new("fc-match").args(["-f", "%{file}|%{index}", pattern]).output().ok()?;
+    let s = String::from_utf8(out.stdout).ok()?;
+    let (file, index) = s.trim().split_once('|')?;
+    (!file.is_empty()).then(|| (file.into(), index.parse().unwrap_or(0)))
+}
+
+fn portable_faces(defs: &mut FontDefinitions) -> Faces {
+    let mut add = |key: &str, file: &str| {
+        let bytes = bundled(file)?;
+        defs.font_data.insert(key.to_owned(), Arc::new(FontData::from_static(bytes)));
+        Some(key.to_owned())
+    };
+    let mut f = Faces::default();
+    f.text.extend(add("inter", "Inter-Regular.ttf"));
+    f.semibold = add("inter-semi", "Inter-SemiBold.ttf");
+    f.bold = add("inter-bold", "Inter-Bold.ttf");
+    f.icons = add("resona-icons", "resona-icons.ttf");
+    // Phosphor draws a little smaller in its box than Segoe Fluent does.
+    if let Some(d) = defs.font_data.get_mut("resona-icons") {
+        Arc::make_mut(d).tweak.scale = 1.12;
+    }
+    // The installed fonts for other scripts, as fontconfig picks them for each language.
+    let mut seen = std::collections::HashSet::new();
+    for lang in ["ja", "ko", "zh-cn", "zh-tw", "ar", "he", "th", "hi"] {
+        let Some((path, index)) = fontconfig(&format!(":lang={lang}")) else { continue };
+        if !seen.insert((path.clone(), index)) {
+            continue;
+        }
+        let key = format!("fc-{lang}");
+        if load_file(defs, &key, &path, index) {
+            f.fallback.push(key);
+        }
+    }
+    f
 }
 
 pub fn install_fonts(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();
+    let portable = cfg!(not(windows)) || std::env::var_os("RESONA_BUNDLED_FONTS").is_some();
+    let faces = if portable { portable_faces(&mut defs) } else { windows_faces(&mut defs) };
 
-    // Text: Segoe UI Variable, with Segoe UI as fallback. Semibold and bold faces as their own families.
-    let mut text = Vec::new();
-    for (k, f) in [("segvar", "SegUIVar.ttf"), ("segoe", "segoeui.ttf")] {
-        if load(&mut defs, k, f) {
-            text.push(k.to_owned());
-        }
-    }
-    // Wider script coverage for track titles in other languages.
-    let mut fallback = Vec::new();
-    for (k, f) in
-        [("sym", "seguisym.ttf"), ("jp", "YuGothM.ttc"), ("kr", "malgun.ttf"), ("zh", "msyh.ttc"), ("ar", "arial.ttf")]
-    {
-        if load(&mut defs, k, f) {
-            fallback.push(k.to_owned());
-        }
-    }
-    let semi_ok = load(&mut defs, "segsemi", "seguisb.ttf");
-    let bold_ok = load(&mut defs, "segbold", "segoeuib.ttf");
-    let icons_ok = load(&mut defs, "fluent", "SegoeIcons.ttf") || load(&mut defs, "fluent", "segmdl2.ttf");
-
+    // Semibold, bold and icons are families of their own, each falling back to the text faces.
     let prop = defs.families.entry(FontFamily::Proportional).or_default();
-    for (i, k) in text.iter().enumerate() {
+    for (i, k) in faces.text.iter().enumerate() {
         prop.insert(i, k.clone());
     }
-    prop.extend(fallback.iter().cloned());
+    prop.extend(faces.fallback.iter().cloned());
     let prop_list = prop.clone();
 
-    let with_head = |head: Option<&str>| {
-        let mut v: Vec<String> = head.map(|h| vec![h.to_owned()]).unwrap_or_default();
+    let with_head = |head: &Option<String>| {
+        let mut v: Vec<String> = head.iter().cloned().collect();
         v.extend(prop_list.iter().cloned());
         v
     };
-    let semi_list = with_head(semi_ok.then_some("segsemi"));
-    let bold_list = with_head(bold_ok.then_some("segbold"));
-    let icon_list = with_head(icons_ok.then_some("fluent"));
-    defs.families.insert(semibold(), semi_list);
-    defs.families.insert(bold(), bold_list);
-    defs.families.insert(icons(), icon_list);
+    defs.families.insert(semibold(), with_head(&faces.semibold));
+    defs.families.insert(bold(), with_head(&faces.bold));
+    defs.families.insert(icons(), with_head(&faces.icons));
 
     ctx.set_fonts(defs);
 }

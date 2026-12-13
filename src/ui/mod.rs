@@ -210,6 +210,7 @@ impl App {
         theme::install_style(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         crate::art::ArtLoader::install(&cc.egui_ctx);
+        #[cfg(windows)]
         crate::trim::watch(cc);
         // Previews never start the backend (it would take over the running player).
         let (be, rx) = if std::env::var("RESONA_PREVIEW").is_ok() {

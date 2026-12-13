@@ -1,9 +1,9 @@
 //! Self-update from GitHub Releases.
 //!
 //! A check asks GitHub for the latest release. If it is newer, its zip is downloaded, checked
-//! against the `.sha256` file published next to it, and `resona.exe` is taken out of it. The
-//! running exe is then renamed to `resona.old.exe` (Windows allows renaming a running exe) and
-//! the new one put in its place, so the next start runs the new version. The old file is
+//! against the `.sha256` file published next to it, and the program (`resona.exe`, or `resona` on
+//! Linux) is taken out of it. The running program is then renamed to `resona.old.exe` /
+//! `resona.old` (Windows and Linux both allow renaming a running program) and the new one put in its place, so the next start runs the new version. The old file is
 //! deleted on the next start.
 //!
 //! Work runs on a background thread; the UI polls `Updater::state`.
@@ -23,7 +23,17 @@ use std::{
 pub const REPO: &str = "n-xsi/resona";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Release asset to install, e.g. `resona-0.2.0-windows-x64.zip`.
+/// The release zip for this platform, and the program's name inside it.
+#[cfg(windows)]
 const ASSET_SUFFIX: &str = "-windows-x64.zip";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const ASSET_SUFFIX: &str = "-linux-x86_64.zip";
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const ASSET_SUFFIX: &str = "-linux-arm64.zip";
+#[cfg(windows)]
+const BIN_NAME: &str = "resona.exe";
+#[cfg(not(windows))]
+const BIN_NAME: &str = "resona";
 /// Command-line flag a restarted Resona gets: wait for this process id to exit first.
 pub const WAIT_FLAG: &str = "--wait-for";
 
@@ -186,6 +196,14 @@ pub fn wait_for_previous(args: &[String]) {
     let Some(pid) = args.iter().position(|a| a == WAIT_FLAG).and_then(|i| args.get(i + 1)?.parse::<u32>().ok()) else {
         return;
     };
+    #[cfg(not(windows))]
+    {
+        let proc_dir = std::path::PathBuf::from(format!("/proc/{pid}"));
+        let until = std::time::Instant::now() + Duration::from_secs(15);
+        while proc_dir.exists() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::Foundation::CloseHandle;
@@ -216,7 +234,7 @@ fn disabled_reason() -> Option<&'static str> {
 
 fn old_exe(exe: &Path) -> PathBuf {
     let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("resona");
-    exe.with_file_name(format!("{stem}.old.exe"))
+    exe.with_file_name(if cfg!(windows) { format!("{stem}.old.exe") } else { format!("{stem}.old") })
 }
 
 fn work_dir() -> PathBuf {
@@ -297,7 +315,7 @@ fn newer(a: &str, b: &str) -> bool {
     matches!((parse(a), parse(b)), (Some(a), Some(b)) if a > b)
 }
 
-/// Download `r`, verify it, and put its resona.exe at `exe` (the old file moves aside).
+/// Download `r`, verify it, and put its program at `exe` (the old file moves aside).
 fn download_and_swap(r: &Release, exe: &Path, progress: impl Fn(u64, u64)) -> Result<()> {
     let http = client()?;
     let dir = work_dir();
@@ -329,15 +347,15 @@ fn download_and_swap(r: &Release, exe: &Path, progress: impl Fn(u64, u64)) -> Re
         bail!("the download is damaged (checksum mismatch)");
     }
 
-    // Take resona.exe out of the zip.
+    // Take the program out of the zip.
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).context("not a valid zip")?;
-    let new_exe = dir.join("resona.exe");
+    let new_exe = dir.join(BIN_NAME);
     {
         let name = zip
             .file_names()
             .filter_map(|n| n.ok().map(|n| n.into_owned()))
-            .find(|n| n.rsplit(['/', '\\']).next() == Some("resona.exe"))
-            .ok_or_else(|| anyhow!("resona.exe is missing from the download"))?;
+            .find(|n| n.rsplit(['/', '\\']).next() == Some(BIN_NAME))
+            .ok_or_else(|| anyhow!("{BIN_NAME} is missing from the download"))?;
         let mut entry = zip.by_name(&name)?;
         let mut out = std::fs::File::create(&new_exe)?;
         std::io::copy(&mut entry, &mut out)?;
@@ -350,6 +368,11 @@ fn download_and_swap(r: &Release, exe: &Path, progress: impl Fn(u64, u64)) -> Re
     if let Err(e) = std::fs::copy(&new_exe, exe) {
         let _ = std::fs::rename(&old, exe);
         return Err(e).context("couldn't write the new version");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(exe, std::fs::Permissions::from_mode(0o755))?;
     }
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
@@ -366,7 +389,7 @@ mod tests {
     fn installs_latest_release() {
         let dir = std::env::temp_dir().join(format!("resona-update-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let exe = dir.join("resona.exe");
+        let exe = dir.join(BIN_NAME);
         std::fs::write(&exe, b"old build").unwrap();
 
         let r = latest("0.0.0").unwrap().expect("a published release");

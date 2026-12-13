@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Resona
+GenericName=Music Player
+Comment=A lightweight Spotify client
+Exec=resona
+Icon=resona
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=spotify;music;player;
+StartupWMClass=resona

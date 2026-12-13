@@ -218,12 +218,16 @@ impl App {
     }
 }
 
-/// Opens File Explorer with the file selected.
+/// Opens the file manager at the file (selected, on Windows).
 pub(crate) fn show_in_folder(p: &std::path::Path) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", p.display())).spawn();
+    }
+    #[cfg(not(windows))]
+    if let Some(dir) = p.parent() {
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
     }
 }
 

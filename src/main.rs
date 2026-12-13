@@ -8,6 +8,7 @@ mod local;
 mod model;
 mod soloist;
 mod spotify;
+#[cfg(windows)]
 mod trim;
 mod ui;
 mod update;
@@ -24,7 +25,8 @@ fn icon() -> egui::IconData {
 
 /// Which graphics API to draw with. By default every available one is loaded (Vulkan, DirectX 12
 /// and OpenGL), and each driver costs memory, though only one is used. Vulkan is the lightest
-/// here, so it's used whenever the PC has a working Vulkan driver; otherwise DirectX 12.
+/// here, so it's used whenever the PC has a working Vulkan driver; otherwise DirectX 12 (OpenGL
+/// on Linux).
 /// `WGPU_BACKEND` (vulkan, dx12, gl) overrides the choice.
 fn graphics_backend() -> eframe::wgpu::Backends {
     use eframe::wgpu;
@@ -37,8 +39,9 @@ fn graphics_backend() -> eframe::wgpu::Backends {
     });
     let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
     let vulkan = adapters.iter().any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu);
-    log::info!("graphics: {}", if vulkan { "Vulkan" } else { "DirectX 12 (no Vulkan driver)" });
-    if vulkan { wgpu::Backends::VULKAN } else { wgpu::Backends::DX12 | wgpu::Backends::GL }
+    log::info!("graphics: {}", if vulkan { "Vulkan" } else { "no Vulkan driver, using the fallback" });
+    let fallback = if cfg!(windows) { wgpu::Backends::DX12 | wgpu::Backends::GL } else { wgpu::Backends::GL };
+    if vulkan { wgpu::Backends::VULKAN } else { fallback }
 }
 
 fn main() -> eframe::Result {
@@ -72,6 +75,8 @@ fn main() -> eframe::Result {
         system_font_fallback: false,
         viewport: egui::ViewportBuilder::default()
             .with_title("Resona")
+            // Matches resona.desktop on Linux, so the window gets Resona's icon and name.
+            .with_app_id("resona")
             .with_inner_size([1440.0, 900.0])
             .with_min_inner_size([1180.0, 720.0])
             .with_icon(icon())

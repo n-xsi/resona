@@ -21,8 +21,19 @@ use tokio::{
 };
 use tokio_tungstenite::tungstenite::Message;
 
+/// Spotify's build for this platform (listed at developer.spotify.com/documentation/soloist).
+#[cfg(windows)]
 pub const DOWNLOAD_URL: &str = "https://soloist-builds.spotifycdn.com/soloist_release_windows_x86_64.zip";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub const DOWNLOAD_URL: &str = "https://soloist-builds.spotifycdn.com/soloist_release_x86_64.tar.gz";
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+pub const DOWNLOAD_URL: &str = "https://soloist-builds.spotifycdn.com/soloist_release_arm64.tar.gz";
+#[cfg(windows)]
+const EXE_NAME: &str = "soloist.exe";
+#[cfg(not(windows))]
+const EXE_NAME: &str = "soloist";
 pub const DEVICE_NAME: &str = "Resona";
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// Builds stop working 90 days after they're built; refresh a little before that.
 const MAX_BUILD_AGE: Duration = Duration::from_secs(80 * 24 * 3600);
@@ -41,7 +52,7 @@ fn bin_dir() -> PathBuf {
     root().join("bin")
 }
 pub fn exe() -> PathBuf {
-    bin_dir().join("soloist.exe")
+    bin_dir().join(EXE_NAME)
 }
 pub fn data_dir() -> PathBuf {
     root().join("data")
@@ -84,6 +95,18 @@ fn bind_to_app(child: &tokio::process::Child) {
     }
 }
 
+/// Linux: have the kernel stop Soloist when Resona exits (even on a crash).
+#[cfg(target_os = "linux")]
+fn bind_to_app_on_spawn(cmd: &mut Command) {
+    // Safety: prctl is async-signal-safe, as pre_exec requires.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+            Ok(())
+        });
+    }
+}
+
 fn hidden(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
@@ -112,36 +135,65 @@ pub async fn needs_update() -> bool {
     }
 }
 
-/// Download the current Windows build from Spotify and install it as bin/soloist.exe.
+/// Download the current build for this platform from Spotify and install it in bin/.
 pub async fn download(http: &reqwest::Client) -> Result<()> {
     let bytes =
         http.get(DOWNLOAD_URL).timeout(Duration::from_secs(300)).send().await?.error_for_status()?.bytes().await?;
     let stage = root().join("download");
     let _ = tokio::fs::remove_dir_all(&stage).await;
     tokio::fs::create_dir_all(&stage).await?;
-    let zip = stage.join("soloist.zip");
-    tokio::fs::write(&zip, &bytes).await?;
-    let script = format!(
-        "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-        zip.display(),
-        stage.join("x").display()
-    );
-    let st = hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]))
-        .status()
-        .await?;
+    let archive = stage.join(DOWNLOAD_URL.rsplit('/').next().unwrap_or("soloist"));
+    tokio::fs::write(&archive, &bytes).await?;
+    let x = stage.join("x");
+    tokio::fs::create_dir_all(&x).await?;
+    #[cfg(windows)]
+    let st = {
+        let script =
+            format!("Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force", archive.display(), x.display());
+        hidden(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script])).status().await?
+    };
+    #[cfg(not(windows))]
+    let st = Command::new("tar").arg("-xzf").arg(&archive).arg("-C").arg(&x).status().await?;
     if !st.success() {
         return Err(anyhow!("couldn't unpack the Soloist download"));
     }
-    let found =
-        find_file(&stage.join("x"), "soloist.exe").ok_or_else(|| anyhow!("soloist.exe missing from the download"))?;
+    let found = find_file(&x, EXE_NAME).ok_or_else(|| anyhow!("{EXE_NAME} missing from the download"))?;
     tokio::fs::create_dir_all(bin_dir()).await?;
     // The old binary may still be running; move it aside rather than overwrite in place.
-    let old = bin_dir().join("soloist.old.exe");
+    let old = bin_dir().join(if cfg!(windows) { "soloist.old.exe" } else { "soloist.old" });
     let _ = tokio::fs::remove_file(&old).await;
     let _ = tokio::fs::rename(exe(), &old).await;
     tokio::fs::copy(&found, exe()).await?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        tokio::fs::set_permissions(exe(), std::fs::Permissions::from_mode(0o755)).await?;
+    }
     let _ = tokio::fs::remove_dir_all(&stage).await;
     Ok(())
+}
+
+/// Stop process `pid` if it's a Soloist; true if it was.
+#[cfg(windows)]
+async fn kill_if_soloist(pid: u32) -> bool {
+    let filter = format!("PID eq {pid}");
+    let out = hidden(Command::new("tasklist").args(["/FI", &filter, "/FO", "CSV", "/NH"])).output().await;
+    if !out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("soloist")) {
+        return false;
+    }
+    let _ = hidden(Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"])).status().await;
+    true
+}
+
+#[cfg(not(windows))]
+async fn kill_if_soloist(pid: u32) -> bool {
+    let name = tokio::fs::read_to_string(format!("/proc/{pid}/comm")).await.unwrap_or_default();
+    if !name.trim().starts_with("soloist") {
+        return false;
+    }
+    // Safety: plain kill(2) on a process we've just identified.
+    unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+    true
 }
 
 fn find_file(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
@@ -259,10 +311,7 @@ impl Engine {
         let pid_file = data_dir().join("soloist.pid");
         if let Ok(s) = tokio::fs::read_to_string(&pid_file).await {
             if let Ok(pid) = s.trim().parse::<u32>() {
-                let filter = format!("PID eq {pid}");
-                let out = hidden(Command::new("tasklist").args(["/FI", &filter, "/FO", "CSV", "/NH"])).output().await;
-                if out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).to_lowercase().contains("soloist")) {
-                    let _ = hidden(Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"])).status().await;
+                if kill_if_soloist(pid).await {
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
             }
@@ -280,9 +329,11 @@ impl Engine {
         let generation = self.generation;
         self.tail.lock().unwrap().clear();
 
+        let mut cmd = Command::new(exe());
+        #[cfg(target_os = "linux")]
+        bind_to_app_on_spawn(&mut cmd);
         let mut child = hidden(
-            Command::new(exe())
-                .args(["--device-name", DEVICE_NAME, "--ws", "127.0.0.1:0"])
+            cmd.args(["--device-name", DEVICE_NAME, "--ws", "127.0.0.1:0"])
                 .arg("--data-dir")
                 .arg(data_dir())
                 .arg("--cache-dir")
