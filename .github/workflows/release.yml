@@ -22,10 +22,25 @@ jobs:
           $version = "${{ github.ref_name }}".TrimStart('v')
           $name = "resona-$version-windows-x64"
           New-Item -ItemType Directory $name | Out-Null
-          Copy-Item target/release/resona.exe, install.ps1, README.md, LICENSE $name
+          Copy-Item target/release/resona.exe, README.md, LICENSE $name
           Compress-Archive -Path "$name/*" -DestinationPath "$name.zip"
           (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
           "ASSET=$name" >> $env:GITHUB_ENV
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw "Inno Setup's compiler wasn't found" }
+          & $iscc /Q "/DAppVersion=$env:VERSION" installer/resona.iss
+          if ($LASTEXITCODE -ne 0) { throw "The installer didn't build" }
+          $setup = "resona-$env:VERSION-setup.exe"
+          Move-Item "target/installer/$setup" $setup
+          (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower() + "  $setup" | Out-File -Encoding ascii "$setup.sha256"
+          "SETUP=$setup" >> $env:GITHUB_ENV
 
       - name: Release notes
         shell: pwsh
@@ -34,11 +49,11 @@ jobs:
           $log = Get-Content CHANGELOG.md -Raw
           $m = [regex]::Match($log, "(?ms)^## $([regex]::Escape($version))\s*\r?\n(.*?)(?=^## |\z)")
           $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "Resona $version" }
-          $notes += "`n`n## Install`n`nDownload ``$env:ASSET.zip``, extract it and run ``resona.exe``, or right-click ``install.ps1`` and choose **Run with PowerShell** to install with shortcuts. See the [README](https://github.com/${{ github.repository }}#getting-started) for the one-time Spotify setup."
+          $notes += "`n`n## Install`n`nDownload and run ``$env:SETUP``. It installs Resona for your user account (no admin rights needed), with a Start menu shortcut and an uninstaller. If you'd rather not install anything, ``$env:ASSET.zip`` has the same ``resona.exe`` to run from any folder. Either way Resona keeps itself up to date. See the [README](https://github.com/${{ github.repository }}#getting-started) for the one-time Spotify setup."
           $notes | Out-File -Encoding utf8 notes.md
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: gh release create "${{ github.ref_name }}" "$env:ASSET.zip" "$env:ASSET.zip.sha256" --title "Resona ${{ github.ref_name }}" --notes-file notes.md
+        run: gh release create "${{ github.ref_name }}" "$env:SETUP" "$env:SETUP.sha256" "$env:ASSET.zip" "$env:ASSET.zip.sha256" --title "Resona ${{ github.ref_name }}" --notes-file notes.md

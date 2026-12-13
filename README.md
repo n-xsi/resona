@@ -55,14 +55,16 @@ Spotify app doesn't need to be running.
 
 ### 1. Install
 
-Download `resona-0.3.0-windows-x64.zip` from the
-[latest release](https://github.com/n-xsi/resona/releases/latest) and extract it. Then either:
+Download the setup file (`resona-<version>-setup.exe`) from the
+[latest release](https://github.com/n-xsi/resona/releases/latest) and run it. It installs Resona
+for your user account (no admin rights needed) to `%LOCALAPPDATA%\Programs\Resona`, with a Start
+menu shortcut, an optional desktop shortcut, and an uninstaller in **Settings → Apps**.
 
-- run `resona.exe` directly, or
-- right-click `install.ps1` → **Run with PowerShell** to install Resona to
-  `%LOCALAPPDATA%\Programs\Resona` with Desktop and Start menu shortcuts.
+Prefer not to install? The release's `.zip` has the same `resona.exe`, which runs from any
+folder. Either way, Resona updates itself.
 
-Windows 10 or 11 (64-bit) is required.
+Windows 10 or 11 (64-bit) is required. The installer isn't code-signed, so Windows SmartScreen may
+ask you to confirm: click **More info → Run anyway**.
 
 ### 2. Connect your Spotify developer app
 
@@ -140,8 +142,9 @@ cd resona
 cargo run --release
 ```
 
-`install.ps1` builds a release binary and installs it with shortcuts when run from a source
-checkout.
+To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run
+`iscc /DAppVersion=0.3.0 installer\resona.iss` after a release build; the setup file lands in
+`target\installer`. `installer/mkimages.py` redraws its images from the app icon.
 
 ### Preview mode
 

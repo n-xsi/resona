@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A proper Windows installer replaces the PowerShell install script. It installs for your user
+  account without admin rights, adds a Start menu shortcut (and a desktop one if you like), and
+  registers an uninstaller in Settings → Apps, which can also remove your settings and caches.
+  Updates Resona installs itself now show their version there too. The zip is still published
+  for running Resona without installing it.
 - Redesigned album pages to match: a header tinted with the cover's colour, with the release type,
   the artists (with a photo) as links, and the year, song count and length; the release date and
   label under the tracklist; and a shelf of more releases by the same artist.

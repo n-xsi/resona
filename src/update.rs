@@ -137,6 +137,7 @@ impl Updater {
         match swap {
             Ok(()) => {
                 log::info!("updated to {version}; it runs after a restart");
+                note_installed_version(&version);
                 self.set(State::Ready(version));
             }
             Err(e) => {
@@ -145,6 +146,30 @@ impl Updater {
             }
         }
     }
+}
+
+/// The installer's key under Uninstall (its AppId, see installer/resona.iss).
+const UNINSTALL_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{D9E05330-9B48-4FB9-BBD0-120B39FE3973}_is1";
+
+/// If Resona was installed with its installer, show the new version in Windows' list of apps.
+fn note_installed_version(version: &str) {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Registry::{
+            HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE, REG_SZ, RegCloseKey, RegOpenKeyExW, RegSetValueExW,
+        };
+        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let mut key: HKEY = std::ptr::null_mut();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, wide(UNINSTALL_KEY).as_ptr(), 0, KEY_SET_VALUE, &mut key) != 0 {
+            return; // not installed with the installer
+        }
+        let data = wide(version);
+        RegSetValueExW(key, wide("DisplayVersion").as_ptr(), 0, REG_SZ, data.as_ptr().cast(), (data.len() * 2) as u32);
+        RegCloseKey(key);
+    }
+    #[cfg(not(windows))]
+    let _ = version;
 }
 
 /// Start the (new) exe and let this one close. The new process waits for this one to exit, so
