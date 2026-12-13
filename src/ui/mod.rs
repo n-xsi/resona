@@ -707,7 +707,7 @@ impl eframe::App for App {
         egui::Panel::right("player")
             .show_separator_line(false)
             .resizable(false)
-            .exact_size(344.0)
+            .exact_size(PLAYER_W)
             .frame(Frame::new().fill(BG).inner_margin(Margin { left: 0, right: 20, top: 2, bottom: 20 }))
             .show(ui, |ui| self.player_panel(ui));
         egui::CentralPanel::no_frame().frame(Frame::new().fill(BG)).show(ui, |ui| self.main_area(ui));

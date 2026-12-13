@@ -23,6 +23,8 @@ pub const DANGER: Color32 = Color32::from_rgb(0xE5, 0x64, 0x6A);
 pub const GOOD: Color32 = Color32::from_rgb(0x6F, 0xD3, 0x9A);
 
 pub const R_PANEL: u8 = 10;
+/// Width of the player column on the right, including its outer margin.
+pub const PLAYER_W: f32 = 344.0;
 pub const R_CARD: u8 = 8;
 pub const R_ART: u8 = 6;
 

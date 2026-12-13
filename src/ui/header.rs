@@ -62,22 +62,28 @@ impl App {
         if r.gained_focus() && !self.search_q.trim().is_empty() && self.route != Route::Search {
             self.acts.push(Act::Go(Route::Search));
         }
+        // Settings and the account sit over the player column: settings lines up with the
+        // player card's left edge and the account fills the rest up to the window buttons.
+        let gap = 8.0;
+        let col_left = ui.ctx().content_rect().right() - PLAYER_W;
+        let chip_w = (ui.max_rect().right() - col_left - h - gap).max(120.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            self.profile_chip(ui);
-            ui.add_space(4.0);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            self.profile_chip(ui, chip_w);
+            ui.add_space(gap);
             if square_btn(ui, ic::SETTINGS, h, self.route == Route::Settings, "Settings").clicked() {
                 self.acts.push(Act::Go(Route::Settings));
             }
-            ui.add_space(4.0);
+            ui.add_space(12.0);
             self.update_badge(ui);
         });
     }
 
-    pub(crate) fn profile_chip(&mut self, ui: &mut Ui) {
+    /// The account button, `w` wide; the name is shortened to fit.
+    pub(crate) fn profile_chip(&mut self, ui: &mut Ui, w: f32) {
         let me = self.me.clone().unwrap_or_default();
         let name = if me.display_name.is_empty() { "Account".to_string() } else { me.display_name.clone() };
-        let name_w = text_width(ui, &name, semi(13.0)).min(120.0);
-        let (rect, resp) = ui.allocate_exact_size(vec2(name_w + 72.0, 40.0), Sense::click());
+        let (rect, resp) = ui.allocate_exact_size(vec2(w, 40.0), Sense::click());
         let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
         let p = ui.painter();
         p.rect_filled(rect, R_CARD, if resp.hovered() || self.profile_open { HOVER } else { RAISED });
@@ -88,7 +94,7 @@ impl App {
         if let Some(u) = model::pick_image(&me.images, 64) {
             art_image(ui, av, &u, 6);
         }
-        let g = line_galley(ui, &name, semi(13.0), TEXT, 120.0);
+        let g = line_galley(ui, &name, semi(13.0), TEXT, rect.right() - 30.0 - av.right() - 10.0);
         ui.painter().galley(pos2(av.right() + 10.0, rect.center().y - g.size().y / 2.0), g, TEXT);
         ui.painter().text(
             pos2(rect.right() - 15.0, rect.center().y + 1.0),
