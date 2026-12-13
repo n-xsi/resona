@@ -7,7 +7,6 @@ useHead({ title: 'Changelog · Resona' })
 
 <template>
   <div class="wrap page">
-    <p class="overline">Resona</p>
     <h1>Changelog</h1>
     <p class="dim intro">
       What changed in each version. Resona updates itself, so you get these as they come out. Downloads for every
@@ -24,18 +23,21 @@ useHead({ title: 'Changelog · Resona' })
 
 <style scoped>
 .page {
-  padding-top: 48px;
+  padding-top: clamp(72px, 9vw, 120px);
   max-width: 900px;
 }
 
 h1 {
-  font-size: clamp(40px, 6vw, 56px);
-  margin: 10px 0 12px;
+  font-size: clamp(48px, 7vw, 80px);
+  line-height: 1;
+  letter-spacing: -0.04em;
+  margin: 0 0 20px;
 }
 
 .intro {
-  max-width: 62ch;
-  margin-bottom: 16px;
+  max-width: 52ch;
+  font-size: 19px;
+  margin-bottom: 56px;
 }
 
 .intro a {

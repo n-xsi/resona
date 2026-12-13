@@ -2,7 +2,7 @@
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   devtools: { enabled: false },
-  css: ['~/assets/main.css'],
+  css: ['@fontsource-variable/schibsted-grotesk/wght.css', '~/assets/main.css'],
   app: {
     head: {
       htmlAttrs: { lang: 'en' },

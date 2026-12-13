@@ -1,13 +1,13 @@
 <script setup lang="ts">
 const { data: rel } = await useRelease()
 
-// The tour: the app's own pages, switched with chips like the app's tabs.
+// The tour: the app's own pages, switched like the app's tabs.
 const tour = [
   {
     id: 'artist',
     label: 'Artists',
     title: 'Artist pages',
-    text: 'Popular songs next to the latest release, then every album, single and appearance. The All songs tab gathers every song across their releases, with a filter and sorting.',
+    text: 'Popular songs beside the latest release, then every album, single and appearance. The All songs tab gathers every song across their releases, with a filter and sorting.',
   },
   {
     id: 'album',
@@ -37,10 +37,11 @@ const tour = [
     id: 'local',
     label: 'Local files',
     title: 'Local files',
-    text: 'Point it at your music folders. MP3, FLAC, ALAC, AAC, OGG and WAV play in the same queue as Spotify songs, with their tags and cover art.',
+    text: 'Point it at your music folders. MP3, FLAC, ALAC, AAC, OGG and WAV play in the same queue as Spotify songs, with their tags and cover art. (The songs in this screenshot are made up.)',
   },
 ]
-const current = ref(tour[0]!)
+const active = ref(0)
+const current = computed(() => tour[active.value]!)
 
 const details = [
   ['Synced lyrics', 'Lyrics that follow the song, from LRCLIB, with a full-screen view coloured by the album art. Arabic, Hebrew and other right-to-left lyrics read the right way.'],
@@ -52,12 +53,12 @@ const details = [
 ]
 
 const shortcuts: [string[][], string][] = [
-  [[['Space']], 'Play / pause'],
-  [[['Ctrl', '→'], ['Ctrl', '←']], 'Next / previous song'],
-  [[['Shift', '→'], ['Shift', '←']], 'Forward / back 10 seconds'],
-  [[['Ctrl', '↑'], ['Ctrl', '↓']], 'Volume up / down'],
+  [[['Space']], 'Play or pause'],
+  [[['Ctrl', '→'], ['Ctrl', '←']], 'Next or previous song'],
+  [[['Shift', '→'], ['Shift', '←']], 'Forward or back 10 seconds'],
+  [[['Ctrl', '↑'], ['Ctrl', '↓']], 'Volume up or down'],
   [[['M']], 'Mute'],
-  [[['Ctrl', 'S'], ['Ctrl', 'R']], 'Shuffle / repeat'],
+  [[['Ctrl', 'S'], ['Ctrl', 'R']], 'Shuffle, repeat'],
   [[['Ctrl', 'L']], 'Like the current song'],
   [[['Ctrl', 'K']], 'Search'],
   [[['Ctrl', 'J']], 'Show or hide Up next'],
@@ -70,9 +71,9 @@ const shortcuts: [string[][], string][] = [
 
 const faq = [
   ['Is this made by Spotify?', 'No. Resona is an independent, open-source project. It uses Spotify’s public Web API and Spotify’s official Soloist player.'],
-  ['Do I need Spotify Premium?', 'Yes. Spotify only lets Premium accounts play through Soloist. Browsing works without it, playback doesn’t.'],
+  ['Do I need Spotify Premium?', 'Yes. Spotify only lets Premium accounts play through Soloist. Browsing works without it; playback doesn’t.'],
   ['Why do I need my own developer app?', 'Spotify heavily limits the shared app IDs that open-source clients use. With an app of your own, the limits are yours alone. It’s free and takes about a minute.'],
-  ['Is it safe? Windows warned me.', 'The installer isn’t code-signed (certificates cost money), so SmartScreen may ask you to confirm: click More info, then Run anyway. The source code is public, every release is built on GitHub from that source, and each download has a published SHA-256.'],
+  ['Windows warned me. Is it safe?', 'The installer isn’t code-signed (certificates cost money), so SmartScreen may ask you to confirm: click More info, then Run anyway. The source is public, every release is built on GitHub from it, and each download has a published SHA-256.'],
   ['Mac or Linux?', 'Not yet. Resona is written for Windows 10 and 11 (64-bit).'],
   ['Where is my data kept?', 'Settings and sign-in in %APPDATA%\\Resona, caches and logs in %LOCALAPPDATA%\\Resona. Nothing is sent anywhere except to Spotify and, for lyrics, LRCLIB.'],
 ]
@@ -83,178 +84,174 @@ async function copyUri() {
   copied.value = true
   setTimeout(() => (copied.value = false), 1600)
 }
+
+// Arrow keys move between the tour's tabs.
+function tabKey(e: KeyboardEvent) {
+  const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+  if (!step) return
+  e.preventDefault()
+  active.value = (active.value + step + tour.length) % tour.length
+  ;(document.getElementById(`tab-${tour[active.value]!.id}`) as HTMLElement | null)?.focus()
+}
+
+const meta = computed(() =>
+  [
+    rel.value?.version && `Version ${rel.value.version}`,
+    megabytes(rel.value?.setupSize ?? 0),
+    'Windows 10 and 11',
+    'Spotify Premium',
+  ].filter(Boolean),
+)
 </script>
 
 <template>
   <div>
-    <!-- The header works like the app's artist header: picture, title, numbers. -->
-    <section class="wrap hero-wrap">
-      <div class="hero panel">
-        <img class="hero-icon" src="/icon.png" alt="Resona icon" width="176" height="176" />
-        <div class="hero-main">
-          <p class="overline">Spotify client for Windows</p>
-          <h1>Resona</h1>
-          <p class="hero-text">
-            A light, native app for listening to Spotify on Windows. Synced lyrics, your own music files, a queue you
-            can actually manage.
-          </p>
-          <div class="hero-actions">
-            <a class="pill pill-accent" :href="rel?.setupUrl">Download for Windows</a>
+    <section class="wrap hero">
+      <h1>Spotify for Windows, light and native.</h1>
+      <div class="hero-foot">
+        <p class="hero-text">
+          Resona is a small desktop app for listening to Spotify. Synced lyrics, your own music files, and a queue you can
+          actually manage. Free and open source.
+        </p>
+        <div class="hero-cta">
+          <div class="actions">
+            <a class="pill pill-accent" :href="rel?.setupUrl"><DownloadIcon />Download for Windows</a>
             <a class="pill pill-ghost" href="https://github.com/n-xsi/resona">Source code</a>
           </div>
+          <p class="meta">
+            <span v-for="m in meta" :key="m">{{ m }}</span>
+          </p>
         </div>
-        <dl class="hero-facts">
-          <div>
-            <dt>{{ rel?.version || '—' }}</dt>
-            <dd>Latest version</dd>
-          </div>
-          <div>
-            <dt>{{ megabytes(rel?.setupSize ?? 0) || 'Free' }}</dt>
-            <dd>{{ rel?.setupSize ? 'Download' : 'Open source' }}</dd>
-          </div>
-          <div>
-            <dt>MIT</dt>
-            <dd>Free and open source</dd>
-          </div>
-        </dl>
       </div>
-      <p class="hero-note">
-        Needs Windows 10 or 11 (64-bit) and Spotify Premium.
-        <template v-if="rel?.date">Version {{ rel.version }} came out on {{ shortDate(rel.date) }}.</template>
-        Prefer no installer? Get the <a :href="rel?.zipUrl">zip</a> and run it from any folder.
-      </p>
     </section>
 
-    <section class="wrap">
-      <figure class="shot">
+    <section class="stage-wrap">
+      <figure class="stage">
         <img
           src="/shots/home.webp"
-          fetchpriority="high"
           width="1440"
           height="900"
+          fetchpriority="high"
           alt="Resona's home page: a sidebar with the library, a grid of recent playlists and albums, and the player on the right"
         />
       </figure>
     </section>
 
     <section id="tour" class="wrap section">
-      <div class="section-head">
-        <h2>A look around</h2>
+      <div class="head-row">
+        <h2>A look around.</h2>
+        <p class="lede">Your library, artists, albums, the queue and your history, each with room to breathe.</p>
       </div>
-      <div class="chips" role="group" aria-label="Pages of the app">
+
+      <div class="tabs" role="tablist" aria-label="Pages of the app" @keydown="tabKey">
         <button
-          v-for="t in tour"
+          v-for="(t, i) in tour"
+          :id="`tab-${t.id}`"
           :key="t.id"
-          class="chip"
-          :aria-pressed="current.id === t.id"
-          @click="current = t"
+          role="tab"
+          class="tab"
+          :aria-selected="active === i"
+          :aria-controls="`panel-${t.id}`"
+          :tabindex="active === i ? 0 : -1"
+          @click="active = i"
         >
           {{ t.label }}
         </button>
       </div>
-      <div class="tour">
-        <figure class="shot">
-          <img :key="current.id" :src="`/shots/${current.id}.webp`" width="1440" height="900" :alt="`${current.title} in Resona`" />
-        </figure>
-        <div class="tour-text">
+
+      <div :id="`panel-${current.id}`" class="gallery" role="tabpanel" :aria-labelledby="`tab-${current.id}`">
+        <div class="frames">
+          <img
+            v-for="(t, i) in tour"
+            :key="t.id"
+            :src="`/shots/${t.id}.webp`"
+            width="1440"
+            height="900"
+            :alt="`${t.title} in Resona`"
+            :class="{ on: active === i }"
+            :aria-hidden="active !== i"
+            :loading="i === 0 ? 'eager' : 'lazy'"
+          />
+        </div>
+        <div class="caption">
           <h3>{{ current.title }}</h3>
           <p>{{ current.text }}</p>
-          <p v-if="current.id === 'local'" class="tour-note">The songs in this screenshot are made up.</p>
         </div>
-      </div>
-      <!-- Every screenshot is loaded ahead, so switching is instant. -->
-      <div hidden>
-        <img v-for="t in tour.slice(1)" :key="t.id" :src="`/shots/${t.id}.webp`" alt="" loading="lazy" />
       </div>
     </section>
 
-    <section class="wrap section">
-      <div class="section-head">
-        <h2>And also</h2>
+    <section class="wrap section split">
+      <div class="split-head">
+        <h2>The details.</h2>
+        <p class="lede">The parts you notice after a week.</p>
       </div>
-      <div class="details">
-        <div v-for="[title, text] in details" :key="title" class="detail">
-          <h3>{{ title }}</h3>
-          <p>{{ text }}</p>
+      <dl class="details">
+        <div v-for="[title, text] in details" :key="title">
+          <dt>{{ title }}</dt>
+          <dd>{{ text }}</dd>
         </div>
-      </div>
+      </dl>
     </section>
 
     <section id="setup" class="wrap section">
-      <div class="section-head">
-        <h2>Getting started</h2>
+      <div class="head-row">
+        <h2>Set up once, in about five minutes.</h2>
+        <p class="lede">
+          Resona signs in with a free Spotify developer app of your own, and plays through Spotify’s own player.
+        </p>
       </div>
-      <p class="lede">
-        Setting up takes about five minutes, once. Resona signs in with a free Spotify developer app of your own and plays
-        through Spotify’s own player.
-      </p>
       <ol class="steps">
-        <li class="step">
-          <span class="num">01</span>
-          <div>
-            <h3>Install</h3>
-            <p>
-              Run the <a :href="rel?.setupUrl">setup file</a>. It installs Resona for your account only, so no admin
-              rights are needed, and adds it to the Start menu. If SmartScreen asks, choose
-              <strong>More info</strong>, then <strong>Run anyway</strong>.
-            </p>
-          </div>
+        <li>
+          <span class="step-n num">1</span>
+          <h3>Install</h3>
+          <p>
+            Run the <a :href="rel?.setupUrl">setup file</a>. It installs for your account only, so no admin rights are
+            needed. If SmartScreen asks, choose <strong>More info</strong>, then <strong>Run anyway</strong>.
+          </p>
         </li>
-        <li class="step">
-          <span class="num">02</span>
-          <div>
-            <h3>Create a Spotify developer app</h3>
-            <p>
-              Open the <a href="https://developer.spotify.com/dashboard">Spotify developer dashboard</a> and click
-              <strong>Create app</strong>. Give it any name, tick <strong>Web API</strong>, and add this redirect URI:
-            </p>
-            <div class="copy">
-              <code>http://127.0.0.1:8898/login</code>
-              <button class="pill pill-ghost pill-small" type="button" @click="copyUri">
-                {{ copied ? 'Copied' : 'Copy' }}
-              </button>
-            </div>
-            <p>Then copy the app’s <strong>Client ID</strong> into Resona and sign in with Spotify.</p>
-          </div>
+        <li>
+          <span class="step-n num">2</span>
+          <h3>Create a developer app</h3>
+          <p>
+            In the <a href="https://developer.spotify.com/dashboard">Spotify developer dashboard</a>, click
+            <strong>Create app</strong>, tick <strong>Web API</strong> and add this redirect URI. Then paste the app’s
+            <strong>Client ID</strong> into Resona.
+          </p>
+          <button class="copy" type="button" :aria-label="copied ? 'Copied' : 'Copy the redirect URI'" @click="copyUri">
+            <code>http://127.0.0.1:8898/login</code>
+            <span>{{ copied ? 'Copied' : 'Copy' }}</span>
+          </button>
         </li>
-        <li class="step">
-          <span class="num">03</span>
-          <div>
-            <h3>Set up the player</h3>
-            <p>
-              In Resona’s Settings, click <strong>Get key</strong> next to Soloist key, create a key on the page that
-              opens and paste it in. Resona downloads Spotify’s player and starts it. Pair it once by picking
-              <strong>Resona</strong> from the devices list in Spotify on your phone.
-            </p>
-          </div>
+        <li>
+          <span class="step-n num">3</span>
+          <h3>Set up the player</h3>
+          <p>
+            In Settings, click <strong>Get key</strong> next to Soloist key, create a key and paste it in. Then pick
+            <strong>Resona</strong> once from the devices list in Spotify on your phone.
+          </p>
         </li>
       </ol>
     </section>
 
-    <section id="shortcuts" class="wrap section">
-      <div class="section-head">
-        <h2>Keyboard shortcuts</h2>
+    <section id="shortcuts" class="wrap section split">
+      <div class="split-head">
+        <h2>Keys for everything.</h2>
+        <p class="lede">These are the defaults. Change any of them in Settings.</p>
       </div>
-      <p class="lede">The defaults. Change any of them in Settings → Shortcuts.</p>
-      <div class="keys panel">
-        <div v-for="[combos, action] in shortcuts" :key="action" class="key-row">
+      <ul class="keys">
+        <li v-for="[combos, action] in shortcuts" :key="action">
+          <span class="action">{{ action }}</span>
           <span class="combos">
             <span v-for="(combo, i) in combos" :key="i" class="combo">
-              <template v-for="(k, j) in combo" :key="k">
-                <span v-if="j > 0" class="plus">+</span><kbd>{{ k }}</kbd>
-              </template>
-              <span v-if="i < combos.length - 1" class="slash">/</span>
+              <kbd v-for="k in combo" :key="k">{{ k }}</kbd>
             </span>
           </span>
-          <span class="action">{{ action }}</span>
-        </div>
-      </div>
+        </li>
+      </ul>
     </section>
 
     <section class="wrap section">
-      <div class="section-head">
-        <h2>Questions</h2>
-      </div>
+      <h2>Questions.</h2>
       <dl class="faq">
         <div v-for="[q, a] in faq" :key="q">
           <dt>{{ q }}</dt>
@@ -263,329 +260,424 @@ async function copyUri() {
       </dl>
     </section>
 
-    <section class="wrap section">
-      <div class="closing panel">
-        <div>
-          <h2>Get Resona</h2>
-          <p class="dim">
-            Version {{ rel?.version }}<template v-if="rel?.date">, released {{ shortDate(rel.date) }}</template>.
-            For Windows 10 and 11.
-          </p>
-        </div>
-        <div class="hero-actions">
-          <a class="pill pill-accent" :href="rel?.setupUrl">Download for Windows</a>
-          <NuxtLink class="pill pill-ghost" to="/changelog">What’s new</NuxtLink>
-        </div>
+    <section class="wrap section closing">
+      <img src="/icon.png" alt="" width="88" height="88" />
+      <h2>Give Resona a listen.</h2>
+      <div class="actions">
+        <a class="pill pill-accent" :href="rel?.setupUrl"><DownloadIcon />Download for Windows</a>
+        <NuxtLink class="pill pill-ghost" to="/changelog">What’s new</NuxtLink>
       </div>
+      <p class="meta">
+        <span v-if="rel?.date">Version {{ rel.version }}, released {{ shortDate(rel.date) }}</span>
+        <span>Prefer no installer? <a :href="rel?.zipUrl">Get the zip</a></span>
+      </p>
     </section>
   </div>
 </template>
 
 <style scoped>
-.hero-wrap {
-  padding-top: 40px;
-}
-
+/* Hero: the headline carries the page; the app is the image. */
 .hero {
+  padding-top: clamp(72px, 10vw, 136px);
+}
+
+.hero h1 {
+  max-width: 13ch;
+  font-size: clamp(52px, 8.4vw, 104px);
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+}
+
+.hero-foot {
   display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 40px;
-  padding: 40px;
-}
-
-.hero-icon {
-  width: 176px;
-  height: 176px;
-  border-radius: 50%;
-}
-
-.hero-main h1 {
-  font-size: clamp(48px, 7vw, 76px);
-  margin: 10px 0 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 48px;
+  margin-top: 44px;
 }
 
 .hero-text {
-  max-width: 46ch;
+  max-width: 40ch;
   color: var(--dim);
-  font-size: 17px;
-  margin-bottom: 26px;
+  font-size: 20px;
+  line-height: 1.5;
 }
 
-.hero-actions {
+.hero-cta {
+  display: grid;
+  gap: 16px;
+  justify-items: end;
+}
+
+.actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
 }
 
-.hero-facts {
-  margin: 0;
-  padding-left: 32px;
-  border-left: 1px solid var(--line-strong);
-  display: grid;
-  gap: 18px;
-}
-
-.hero-facts dt {
-  font: 700 26px/1.1 var(--font-display);
-}
-
-.hero-facts dd {
-  margin: 2px 0 0;
-  color: var(--dim);
-  font-size: 13.5px;
-}
-
-.hero-note {
-  margin: 14px 4px 0;
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
   color: var(--dimmer);
   font-size: 14px;
 }
 
-.hero-note a {
+.meta a {
   color: var(--dim);
 }
 
-.shot {
-  margin: 40px 0 0;
+/* The app as an object on the page: wider than the text, with real depth. */
+.stage-wrap {
+  padding: 0 32px;
+  margin-top: clamp(64px, 8vw, 104px);
 }
 
-.shot img {
+.stage {
+  max-width: 1360px;
+  margin: 0 auto;
+}
+
+.stage img,
+.frames {
   width: 100%;
   border-radius: var(--r-panel);
-  box-shadow: 0 0 0 1px var(--line);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 24px 48px -12px rgba(0, 0, 0, 0.6),
+    0 60px 120px -24px rgba(0, 0, 0, 0.7);
+}
+
+.head-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 48px;
+  margin-bottom: 48px;
+}
+
+.head-row .lede {
+  margin: 0;
+  justify-self: end;
+}
+
+/* Tabs, like the app's chips, on one track. */
+.tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.tab {
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dim);
+  font: 600 15px var(--font);
+  cursor: pointer;
+  transition:
+    background-color 0.25s var(--ease-out),
+    color 0.25s var(--ease-out);
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab[aria-selected='true'] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.gallery {
+  margin-top: 28px;
+}
+
+.frames {
+  position: relative;
+  aspect-ratio: 1440 / 900;
+  overflow: hidden;
   background: var(--panel);
 }
 
-.tour {
+/* The page's one moment of motion: screens settle into focus. */
+.frames img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  filter: blur(10px);
+  transform: scale(1.012);
+  transition:
+    opacity 0.55s var(--ease-out),
+    filter 0.7s var(--ease-out),
+    transform 0.9s var(--ease-out);
+}
+
+.frames img.on {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+}
+
+.caption {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
-  gap: 32px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: 48px;
+  margin-top: 32px;
+}
+
+.caption h3 {
+  font-size: 22px;
+}
+
+.caption p {
+  color: var(--dim);
+  max-width: 60ch;
+}
+
+/* Two columns: a sticky heading, the content beside it. */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 64px;
   align-items: start;
 }
 
-.tour .shot {
-  margin-top: 20px;
-}
-
-.tour-text {
-  padding-top: 28px;
-}
-
-.tour-text h3 {
-  font-size: 20px;
-  margin-bottom: 8px;
-}
-
-.tour-text p {
-  color: var(--dim);
-}
-
-.tour-note {
-  margin-top: 12px;
-  font-size: 13.5px;
-  color: var(--dimmer) !important;
+.split-head {
+  position: sticky;
+  top: 120px;
 }
 
 .details {
+  margin: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 48px;
+  gap: 40px;
 }
 
-.detail {
-  padding: 20px 0;
-  border-top: 1px solid var(--line);
+.details dt,
+.faq dt {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.012em;
 }
 
-.detail h3 {
-  font-size: 17px;
-  margin-bottom: 6px;
-}
-
-.detail p {
+.details dd,
+.faq dd {
+  margin: 8px 0 0;
   color: var(--dim);
-  font-size: 15px;
+  max-width: 58ch;
 }
 
 .steps {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-.step {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
-  padding: 22px 0;
-  border-top: 1px solid var(--line);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
 }
 
-/* Numbered like the app's tracklists. */
-.num {
-  font-size: 14px;
+.steps li {
+  padding: 32px 30px 34px;
+  border-radius: var(--r-panel);
+  background: var(--panel);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.step-n {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent-hot);
+  margin-bottom: 40px;
+}
+
+.steps h3 {
+  font-size: 22px;
+  margin-bottom: 10px;
+}
+
+.steps p {
   color: var(--dim);
-  padding-top: 3px;
+  font-size: 16px;
 }
 
-.step h3 {
-  font-size: 18px;
-  margin-bottom: 6px;
-}
-
-.step p {
-  color: var(--dim);
-  max-width: 70ch;
-}
-
-.step p + p,
-.copy + p {
-  margin-top: 10px;
-}
-
-.step strong {
+.steps strong {
   color: var(--text);
   font-weight: 600;
 }
 
-.step a {
-  color: var(--accent-hot);
+.steps a {
+  color: var(--text);
 }
 
 .copy {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  margin-top: 12px;
+  width: 100%;
+  margin-top: 20px;
+  padding: 10px 10px 10px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  transition: box-shadow 0.2s var(--ease-out);
+}
+
+.copy:hover {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 .copy code {
-  padding: 8px 12px;
-  font-size: 14px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.copy span {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--raised);
+  font: 600 13px var(--font);
+  color: var(--dim);
 }
 
 .keys {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 40px;
-  padding: 10px 24px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
-.key-row {
+.keys li {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--line);
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
-.key-row:nth-last-child(-n + 2) {
-  border-bottom: 0;
+.keys li:first-child {
+  padding-top: 0;
+}
+
+.action {
+  color: var(--dim);
 }
 
 .combos {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  justify-content: flex-end;
+  gap: 14px;
 }
 
-.plus,
-.slash {
-  margin: 0 4px;
-  color: var(--dimmer);
-  font-size: 13px;
-}
-
-.action {
-  color: var(--dim);
-  font-size: 14.5px;
-  text-align: right;
+.combo {
+  display: inline-flex;
+  gap: 5px;
 }
 
 .faq {
-  margin: 0;
+  margin: 48px 0 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 48px;
-}
-
-.faq div {
-  padding: 20px 0;
-  border-top: 1px solid var(--line);
-}
-
-.faq dt {
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.faq dd {
-  margin: 0;
-  color: var(--dim);
-  font-size: 15px;
+  gap: 48px 64px;
 }
 
 .closing {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 24px;
-  padding: 32px 40px;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 28px;
 }
 
 .closing h2 {
-  font-size: 26px;
-  margin-bottom: 4px;
+  font-size: clamp(40px, 6vw, 76px);
+  letter-spacing: -0.04em;
+}
+
+.closing img {
+  border-radius: 50%;
+  box-shadow: 0 20px 48px -16px rgba(0, 0, 0, 0.8);
+}
+
+.closing .meta {
+  justify-content: center;
 }
 
 @media (max-width: 980px) {
-  .hero {
-    grid-template-columns: auto 1fr;
-  }
-  .hero-facts {
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(3, auto);
-    justify-content: start;
-    gap: 40px;
-    padding: 24px 0 0;
-    border-left: 0;
-    border-top: 1px solid var(--line-strong);
-  }
-  .tour {
+  .hero-foot,
+  .head-row,
+  .caption,
+  .split {
     grid-template-columns: 1fr;
-    gap: 0;
+    gap: 24px;
   }
-  .tour-text {
-    padding-top: 20px;
+  .hero-cta {
+    justify-items: start;
+  }
+  .head-row .lede {
+    justify-self: start;
+  }
+  .split-head {
+    position: static;
+  }
+  .steps {
+    grid-template-columns: 1fr;
+  }
+  .step-n {
+    margin-bottom: 20px;
   }
 }
 
-@media (max-width: 720px) {
-  .hero {
+@media (max-width: 640px) {
+  .stage-wrap {
+    padding: 0 12px;
+  }
+  .hero-text {
+    font-size: 18px;
+  }
+  /* One row that scrolls sideways, to the screen's edges. */
+  .tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    max-width: 100%;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tab {
+    flex: none;
+  }
+  .copy code {
+    font-size: 12.5px;
+  }
+  .faq {
     grid-template-columns: 1fr;
-    padding: 28px 24px;
-    gap: 24px;
+    gap: 36px;
   }
-  .hero-icon {
-    width: 96px;
-    height: 96px;
+  .keys li {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
   }
-  .hero-facts {
-    gap: 24px;
-  }
-  .details,
-  .faq,
-  .keys {
-    grid-template-columns: 1fr;
-  }
-  .key-row:nth-last-child(2) {
-    border-bottom: 1px solid var(--line);
-  }
-  .closing {
-    padding: 28px 24px;
+  .combos {
+    justify-content: flex-start;
   }
 }
 </style>
