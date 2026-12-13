@@ -8,8 +8,10 @@
 - **No install script on Linux.** The Linux download is just the program, its launcher and its
   icon: run `./resona` from wherever you unzip it, or copy the three files into place (the README
   has the commands).
-- **Arch Linux: build from source.** `packaging/arch/PKGBUILD` builds and installs Resona
-  through pacman (`makepkg -si`). Installed system-wide by a package manager, Resona leaves updating to it.
+- **A pacman repository for Arch Linux.** Add Resona's signed repository and install
+  `resona-bin` with pacman; updates come with `pacman -Syu`. The README has the three steps. Or
+  build from source: `packaging/arch/PKGBUILD` builds and installs Resona through pacman
+  (`makepkg -si`). Installed system-wide by a package manager, Resona leaves updating to it.
 
 ## 0.5.0
 

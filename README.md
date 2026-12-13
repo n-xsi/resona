@@ -86,8 +86,26 @@ install -Dm644 resona.png ~/.local/share/icons/hicolor/256x256/apps/resona.png
 (`~/.local/bin` needs to be on your `PATH`, as it is on most distributions.) To remove it,
 delete those three files.
 
-**Arch Linux.** `packaging/arch/PKGBUILD` builds Resona from source and installs it through
-pacman:
+**Arch Linux.** Resona has its own pacman repository, signed, so pacman installs and updates it
+like any other package. Trust its signing key once:
+
+```sh
+curl -fsSL https://resona.nxsi.dev/arch.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key 7B1F46E6E346B78F6077202010F1A67E9ECF2D3C
+```
+
+Then add the repository to the end of `/etc/pacman.conf`:
+
+```ini
+[resona]
+Server = https://github.com/n-xsi/resona/releases/download/arch
+```
+
+and install it with `sudo pacman -Sy resona-bin`. Updates come with `sudo pacman -Syu`, and
+Resona leaves updating to pacman.
+
+To build from source instead, `packaging/arch/PKGBUILD` builds your checkout and installs it
+through pacman:
 
 ```sh
 git clone https://github.com/n-xsi/resona.git
