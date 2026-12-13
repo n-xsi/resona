@@ -143,7 +143,7 @@ cargo run --release
 ```
 
 To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run
-`iscc /DAppVersion=0.3.0 installer\resona.iss` after a release build; the setup file lands in
+`iscc /DAppVersion=0.4.0 installer\resona.iss` after a release build; the setup file lands in
 `target\installer`. `installer/mkimages.py` redraws its images from the app icon.
 
 ### Preview mode

@@ -1,24 +1,26 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
-- A proper Windows installer replaces the PowerShell install script. It installs for your user
-  account without admin rights, adds a Start menu shortcut (and a desktop one if you like), and
-  registers an uninstaller in Settings → Apps, which can also remove your settings and caches.
-  Updates Resona installs itself now show their version there too. The zip is still published
-  for running Resona without installing it.
-- Redesigned album pages to match: a header tinted with the cover's colour, with the release type,
-  the artists (with a photo) as links, and the year, song count and length; the release date and
-  label under the tracklist; and a shelf of more releases by the same artist.
+- **Installer.** A proper Windows installer replaces the PowerShell install script. It installs
+  for your user account without admin rights, adds a Start menu shortcut (and a desktop one if
+  you like), and registers an uninstaller in Settings → Apps, which can also remove your settings
+  and caches. Updates Resona installs itself show their version there too. The zip is still
+  published for running Resona without installing it.
+- **Artist pages, redesigned.** A header with the artist's photo on a panel tinted with its
+  colour, their genres, and their numbers (albums, singles & EPs, songs you've liked) in a column
+  of their own; then tabs for an overview (popular songs beside the latest release, songs from
+  your Liked Songs, a shelf per kind of release), **all songs** (every song on their releases,
+  with a filter and sorting) and the full discography. "Show all" jumps straight to it.
+- **Album pages, redesigned** to match: a tinted header with the release type, the artists (with
+  a photo) as links, and the year, song count and length; the release date and label under the
+  tracklist; and more releases by the same artist.
+- **A calmer home page**: a greeting, one grid of shortcuts, then plain shelves. The rotating
+  banner and the boxed panels are gone, and songs you have on repeat get their own shelf.
 - Fixed a split second of a different song playing when a song ended. When what's coming up has
   changed (songs added to the queue, radio picks), Resona now hands the next song to Spotify's
   player shortly before the end, instead of switching over at the last moment.
-- Redesigned artist pages: a header with the artist's photo, tinted with its colour, and their
-  numbers (genres, albums and singles, years active, how many you've liked); tabs for an
-  overview, **all songs** (every song on their releases, with a filter and sorting) and the
-  full discography (albums, singles & EPs, compilations, appearances).
-- A calmer home page: a greeting, one grid of shortcuts, then plain shelves. The rotating banner
-  and the boxed panels are gone, and songs you have on repeat get their own shelf.
+- The settings button and account menu line up with the player column below them.
 
 ## 0.3.0
 
