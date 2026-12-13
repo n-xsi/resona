@@ -86,6 +86,7 @@ pub(crate) fn snap(ui: &Ui, r: Rect) -> Rect {
 pub(crate) fn art_texture(ui: &Ui, url: &str, points: f32) -> Option<(egui::load::SizedTexture, f32)> {
     let ctx = ui.ctx();
     let uri = crate::art::art_uri(url, points * ctx.pixels_per_point());
+    crate::art::touch(&uri);
     let key = Id::unique(("art-fade", &uri));
     match ctx.try_load_texture(&uri, egui::TextureOptions::LINEAR, egui::SizeHint::default()) {
         Ok(egui::load::TexturePoll::Ready { texture }) => {

@@ -8,6 +8,7 @@ mod local;
 mod model;
 mod soloist;
 mod spotify;
+mod trim;
 mod ui;
 mod update;
 
@@ -19,6 +20,25 @@ fn icon() -> egui::IconData {
         .unwrap_or_else(|_| image::RgbaImage::new(1, 1));
     let (width, height) = img.dimensions();
     egui::IconData { rgba: img.into_raw(), width, height }
+}
+
+/// Which graphics API to draw with. By default every available one is loaded (Vulkan, DirectX 12
+/// and OpenGL), and each driver costs memory, though only one is used. Vulkan is the lightest
+/// here, so it's used whenever the PC has a working Vulkan driver; otherwise DirectX 12.
+/// `WGPU_BACKEND` (vulkan, dx12, gl) overrides the choice.
+fn graphics_backend() -> eframe::wgpu::Backends {
+    use eframe::wgpu;
+    if let Some(b) = wgpu::Backends::from_env() {
+        return b;
+    }
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::VULKAN,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+    let vulkan = adapters.iter().any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu);
+    log::info!("graphics: {}", if vulkan { "Vulkan" } else { "DirectX 12 (no Vulkan driver)" });
+    if vulkan { wgpu::Backends::VULKAN } else { wgpu::Backends::DX12 | wgpu::Backends::GL }
 }
 
 fn main() -> eframe::Result {
@@ -36,7 +56,20 @@ fn main() -> eframe::Result {
         b.target(env_logger::Target::Pipe(Box::new(f)));
     }
     b.init();
+    let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut wgpu_options.wgpu_setup {
+        setup.instance_descriptor.backends = graphics_backend();
+        // A music player draws little: ask the driver for small memory blocks, not big ones.
+        let base = setup.device_descriptor.clone();
+        setup.device_descriptor = std::sync::Arc::new(move |adapter| eframe::wgpu::DeviceDescriptor {
+            memory_hints: eframe::wgpu::MemoryHints::MemoryUsage,
+            ..base(adapter)
+        });
+    }
     let options = eframe::NativeOptions {
+        wgpu_options,
+        // Resona brings its own fallback fonts (see ui::theme).
+        system_font_fallback: false,
         viewport: egui::ViewportBuilder::default()
             .with_title("Resona")
             .with_inner_size([1440.0, 900.0])

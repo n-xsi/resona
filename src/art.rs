@@ -3,6 +3,10 @@
 //! that size, so the GPU never has to shrink a big cover (wgpu has no mipmaps here, and shrunk
 //! textures shimmer while they scroll). The UI thread never touches the disk or the network,
 //! and the newest request is served first, so what's on screen loads before what scrolled past.
+//!
+//! Memory: decoded pixels are handed over once and dropped (egui keeps only the GPU texture),
+//! and covers that haven't been drawn for a while are forgotten (see `evict_unused`); they're
+//! decoded again from the disk cache if they come back into view.
 
 use crate::config::{hash_name, image_dir, trim_dir};
 use eframe::egui::{
@@ -13,6 +17,46 @@ use eframe::egui::{
 use std::{collections::HashMap, sync::Arc, task::Poll};
 
 type Entry = Poll<Result<Arc<ColorImage>, String>>;
+
+/// When each art URI was last drawn.
+fn last_used() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>> {
+    static USED: std::sync::OnceLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> =
+        std::sync::OnceLock::new();
+    USED.get_or_init(Default::default)
+}
+
+/// Note that `uri` is on screen (or about to be).
+pub fn touch(uri: &str) {
+    let now = std::time::Instant::now();
+    let mut m = last_used().lock().unwrap();
+    match m.get_mut(uri) {
+        Some(t) => *t = now,
+        None => {
+            m.insert(uri.to_owned(), now);
+        }
+    }
+}
+
+/// Free the textures of art not drawn in the last `max_age` (their GPU memory, and egui's
+/// bookkeeping). Cheap; call it every few seconds.
+pub fn evict_unused(ctx: &egui::Context, max_age: std::time::Duration) {
+    let now = std::time::Instant::now();
+    let old: Vec<String> = {
+        let mut m = last_used().lock().unwrap();
+        let old: Vec<String> =
+            m.iter().filter(|(_, t)| now.duration_since(**t) > max_age).map(|(u, _)| u.clone()).collect();
+        for u in &old {
+            m.remove(u);
+        }
+        old
+    };
+    for u in &old {
+        ctx.forget_image(u);
+    }
+    if !old.is_empty() {
+        log::debug!("art: freed {} covers", old.len());
+    }
+}
 
 struct Jobs {
     queue: std::sync::Mutex<Vec<String>>,
@@ -33,7 +77,7 @@ pub fn art_uri(url: &str, px: f32) -> String {
 
 impl ArtLoader {
     pub const ID: &'static str = egui::generate_loader_id!(ArtLoader);
-    const WORKERS: usize = 6;
+    const WORKERS: usize = 4;
 
     pub fn install(ctx: &egui::Context) {
         let _ = std::fs::create_dir_all(image_dir());
@@ -124,7 +168,12 @@ impl ImageLoader for ArtLoader {
         let mut cache = self.cache.lock();
         if let Some(entry) = cache.get(uri) {
             return match entry {
-                Poll::Ready(Ok(i)) => Ok(ImagePoll::Ready { image: i.clone() }),
+                // Handed over once: egui turns it into a texture (or the caller keeps what it
+                // needs), so the pixels aren't kept here too. Asked again, it's decoded again.
+                Poll::Ready(Ok(_)) => match cache.remove(uri) {
+                    Some(Poll::Ready(Ok(image))) => Ok(ImagePoll::Ready { image }),
+                    _ => Ok(ImagePoll::Pending { size: None }),
+                },
                 Poll::Ready(Err(e)) => Err(LoadError::Loading(e.clone())),
                 Poll::Pending => Ok(ImagePoll::Pending { size: None }),
             };

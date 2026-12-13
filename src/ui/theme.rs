@@ -105,15 +105,18 @@ pub mod ic {
     pub const VIEW_COVERS: &str = "\u{E80A}";
 }
 
+/// A font from the Windows fonts folder, mapped rather than read: only the parts actually drawn
+/// are ever loaded, and they don't count against Resona's own memory. The CJK fallbacks alone
+/// are 45 MB of files, almost none of which a typical library touches.
 fn load(defs: &mut FontDefinitions, key: &str, file: &str) -> bool {
     let path = format!("C:\\Windows\\Fonts\\{file}");
-    match std::fs::read(&path) {
-        Ok(bytes) => {
-            defs.font_data.insert(key.to_owned(), Arc::new(FontData::from_owned(bytes)));
-            true
-        }
-        Err(_) => false,
-    }
+    let Ok(f) = std::fs::File::open(&path) else { return false };
+    // Safety: system fonts aren't modified while in use (Windows locks them).
+    let Ok(map) = (unsafe { memmap2::Mmap::map(&f) }) else { return false };
+    // Fonts live as long as the app, so the mapping is never unmapped.
+    let bytes: &'static [u8] = Box::leak(Box::new(map));
+    defs.font_data.insert(key.to_owned(), Arc::new(FontData::from_static(bytes)));
+    true
 }
 
 pub fn install_fonts(ctx: &egui::Context) {

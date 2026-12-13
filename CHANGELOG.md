@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Half the memory.** Resona now uses about 115 MB instead of about 220 MB. Fonts are read from
+  Windows only as far as they're drawn, one graphics driver is loaded instead of three, and
+  cover art that has scrolled away is let go.
+- **Almost nothing while minimized.** A few seconds after you minimize Resona, it gives its
+  memory back to Windows. The music keeps playing, and the window comes back instantly.
+
 ## 0.4.1
 
 - **A full queue page.** Open it from Up next (or with Ctrl+Shift+J) to see everything that

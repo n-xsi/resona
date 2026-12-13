@@ -156,6 +156,8 @@ pub struct App {
     history: Vec<crate::history::Played>,
     history_asked: bool,
     history_filter: String,
+    /// Last time unused cover art was freed.
+    evicted_at: Instant,
     search_q: String,
     search_sent: String,
     search_edit: Option<Instant>,
@@ -208,6 +210,7 @@ impl App {
         theme::install_style(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         crate::art::ArtLoader::install(&cc.egui_ctx);
+        crate::trim::watch(cc);
         // Previews never start the backend (it would take over the running player).
         let (be, rx) = if std::env::var("RESONA_PREVIEW").is_ok() {
             crate::spotify::dummy()
@@ -248,6 +251,7 @@ impl App {
             history: Vec::new(),
             history_asked: false,
             history_filter: String::new(),
+            evicted_at: Instant::now(),
             search_q: String::new(),
             search_sent: String::new(),
             search_edit: None,
@@ -666,6 +670,11 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.drain();
         let ctx = ui.ctx().clone();
+        // Let go of cover art that hasn't been on screen for two minutes.
+        if self.evicted_at.elapsed() > Duration::from_secs(10) {
+            self.evicted_at = Instant::now();
+            crate::art::evict_unused(&ctx, Duration::from_secs(120));
+        }
         self.auto_update(&ctx);
         let ready = matches!(self.phase, Phase::Ready);
         if ready && self.immersive {
