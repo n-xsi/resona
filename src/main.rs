@@ -2,6 +2,7 @@
 
 mod art;
 mod config;
+mod history;
 mod lineup;
 mod local;
 mod model;

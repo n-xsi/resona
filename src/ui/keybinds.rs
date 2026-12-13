@@ -27,10 +27,12 @@ pub enum Action {
     NowPlaying,
     Fullscreen,
     Settings,
+    Queue,
+    History,
 }
 
 impl Action {
-    pub const ALL: [Action; 20] = [
+    pub const ALL: [Action; 22] = [
         Action::PlayPause,
         Action::Next,
         Action::Previous,
@@ -47,6 +49,8 @@ impl Action {
         Action::Forward,
         Action::ToggleSidebar,
         Action::ToggleQueue,
+        Action::Queue,
+        Action::History,
         Action::Lyrics,
         Action::NowPlaying,
         Action::Fullscreen,
@@ -75,6 +79,8 @@ impl Action {
             Action::NowPlaying => "Full-screen player",
             Action::Fullscreen => "Full screen",
             Action::Settings => "Settings",
+            Action::Queue => "Queue",
+            Action::History => "Recently played",
         }
     }
 
@@ -122,6 +128,8 @@ impl Action {
             Action::NowPlaying => ctrl(Key::F),
             Action::Fullscreen => Binding::plain(Key::F11),
             Action::Settings => ctrl(Key::Comma),
+            Action::Queue => Binding { shift: true, ..ctrl(Key::J) },
+            Action::History => ctrl(Key::H),
         })
     }
 }

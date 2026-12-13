@@ -349,6 +349,35 @@ impl App {
                 }
             }
             Ok("queue") => self.show_queue = true,
+            Ok("queue-page") => {
+                self.pb.queue = tracks.iter().skip(14).take(4).cloned().collect();
+                self.pb.rest_total = 37;
+                self.route = Route::Queue;
+            }
+            Ok("history") => {
+                // Plays spread over the last few days, a few minutes apart.
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let mut at = now - 600;
+                self.history = tracks
+                    .iter()
+                    .cycle()
+                    .take(40)
+                    .enumerate()
+                    .map(|(i, t)| {
+                        at -= t.duration_ms / 1000 + if i % 9 == 8 { 20 * 3600 } else { 40 };
+                        crate::history::Played {
+                            track: t.clone(),
+                            at,
+                            context: (i % 3 == 0).then(|| "playlist:p1".to_string()),
+                        }
+                    })
+                    .collect();
+                self.history_asked = true;
+                self.route = Route::History;
+            }
             Ok("lyrics") | Ok("full") | Ok("lyrics-ar") => {
                 let ar = [
                     "يا ليل يا عين",

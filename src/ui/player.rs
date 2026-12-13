@@ -284,8 +284,21 @@ impl App {
 
     pub(crate) fn up_next(&mut self, ui: &mut Ui, rect: Rect) {
         let c = panel_box(ui, rect, "Up next");
+        // "Open queue" goes to the full queue page; "Clear" sits to its left.
+        let or = Rect::from_min_size(pos2(rect.right() - 70.0, rect.top() + 12.0), vec2(56.0, 26.0));
+        let r = ui.interact(or, Id::unique("q-open"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        ui.painter().text(
+            or.right_center(),
+            Align2::RIGHT_CENTER,
+            "Open",
+            semi(12.5),
+            if r.hovered() { TEXT } else { DIM },
+        );
+        if r.on_hover_text("Open the queue (Ctrl+Shift+J)").clicked() {
+            self.acts.push(Act::Go(Route::Queue));
+        }
         if !self.pb.queue.is_empty() {
-            let cr = Rect::from_min_size(pos2(rect.right() - 70.0, rect.top() + 12.0), vec2(56.0, 26.0));
+            let cr = Rect::from_min_size(pos2(rect.right() - 126.0, rect.top() + 12.0), vec2(48.0, 26.0));
             let r = ui.interact(cr, Id::unique("q-clear"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
             ui.painter().text(
                 cr.right_center(),
@@ -319,8 +332,14 @@ impl App {
                 if !queue.is_empty() {
                     small_label(ui, "IN YOUR QUEUE");
                     let n = queue.len();
+                    let mut rows = Vec::with_capacity(n);
+                    let mut started = None;
                     for (i, t) in queue.iter().enumerate() {
-                        let r = queue_row(ui, t, false, Id::unique(("q", i)));
+                        let r = queue_row_with(ui, t, false, Id::unique(("q", i)), Sense::click_and_drag());
+                        if r.drag_started() {
+                            started = Some(i);
+                        }
+                        rows.push(r.rect);
                         // Hover buttons: move to top, remove.
                         if hover_ok(ui) && r.hovered() || r.context_menu_opened() {
                             let x = r.rect.right() - 16.0;
@@ -367,6 +386,9 @@ impl App {
                                 ui.close();
                             }
                         });
+                    }
+                    if let Some((a, b)) = crate::ui::pages::reorder(ui, &rows, started, "up-next") {
+                        self.move_queued(a, b);
                     }
                     ui.add_space(8.0);
                 }
@@ -441,6 +463,9 @@ impl App {
         if key == "liked" {
             return "Liked Songs".into();
         }
+        if key == "history" {
+            return "Recently played".into();
+        }
         if let Some(c) = self.colls.get(key) {
             return c.title.clone();
         }
@@ -457,8 +482,12 @@ impl App {
 }
 
 pub(crate) fn queue_row(ui: &mut Ui, t: &Track, current: bool, id: Id) -> Response {
+    queue_row_with(ui, t, current, id, Sense::click())
+}
+
+pub(crate) fn queue_row_with(ui: &mut Ui, t: &Track, current: bool, id: Id, sense: Sense) -> Response {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::hover());
-    let resp = ui.interact(rect, id, Sense::click());
+    let resp = ui.interact(rect, id, sense);
     if !ui.is_rect_visible(rect) {
         return resp;
     }

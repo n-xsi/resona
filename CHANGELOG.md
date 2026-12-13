@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **A full queue page.** Open it from Up next (or with Ctrl+Shift+J) to see everything that
+  plays next: what's playing, your queue, the rest of the list and autoplay picks. Drag queued
+  songs to reorder them (in Up next too), move songs from the list into your queue, play, skip or
+  remove any of them.
+- **Recently played.** A new page in the sidebar (Ctrl+H) lists the songs you've played, by day,
+  with the time, where you played them from, a filter, and Play all. A song counts once it has
+  played for 30 seconds; your last 50 plays on Spotify are added too. The history stays on this
+  PC, and you can remove songs from it or clear it.
+
 ## 0.4.0
 
 - **Installer.** A proper Windows installer replaces the PowerShell install script. It installs

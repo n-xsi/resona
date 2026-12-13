@@ -16,6 +16,8 @@ pub(crate) enum Internal {
     Paired(Result<()>),
     /// Radio songs for the lineup started as number `.0`.
     Radio(u64, Vec<Track>),
+    /// Spotify's own recently played list, to fill in the history.
+    Recent(Vec<crate::history::Played>),
 }
 
 pub(crate) struct Backend {
@@ -61,6 +63,14 @@ pub(crate) struct Backend {
     pub(crate) radio_busy: bool,
     /// Soloist reported it has nothing playing (the last song ended).
     pub(crate) idle: bool,
+    /// Listening history, newest first (see `crate::history`).
+    pub(crate) history: Vec<crate::history::Played>,
+    /// The current play is already in the history.
+    pub(crate) heard: bool,
+    /// When the current play started (Unix seconds).
+    pub(crate) play_at: u64,
+    /// Spotify's recently played list was merged into the history this run.
+    pub(crate) history_synced: bool,
 }
 
 /// How long before a song ends our next one is put in Spotify's queue.
@@ -120,6 +130,10 @@ impl Backend {
             radio_gen: 0,
             radio_busy: false,
             idle: false,
+            history: crate::history::load(),
+            heard: false,
+            play_at: 0,
+            history_synced: false,
         }
     }
 
@@ -134,10 +148,11 @@ impl Backend {
                 .lineup
                 .rest()
                 .iter()
-                .take(80)
+                .take(300)
                 .map(|t| self.known.get(&t.uri).cloned().unwrap_or_else(|| t.clone()))
                 .collect();
             self.pb.radio = self.lineup.radio;
+            self.pb.rest_total = self.lineup.rest().len();
         }
         self.pb.autoplay = self.autoplay.clone();
         self.emit(Ev::Playback(self.pb.clone()));
@@ -163,6 +178,7 @@ impl Backend {
                 Some(i) = self.int_rx.recv() => self.on_internal(i).await,
                 _ = tokio::time::sleep_until(wake.into()) => self.on_wake().await,
                 _ = tick.tick() => {
+                    self.note_listen();
                     if self.info.state == EngineState::Unpaired {
                         self.engine.command("get_auth_state", json!({}));
                     }
@@ -501,6 +517,7 @@ impl Backend {
             }
         }));
         if !same {
+            self.new_play();
             if self.handoff.take().is_some_and(|u| u != t.uri) {
                 log::info!("handed-off track was skipped");
             }
@@ -554,6 +571,12 @@ impl Backend {
                         self.pb.stamp = Instant::now();
                         self.emit_pb();
                     }
+                }
+            }
+            Internal::Recent(list) => {
+                if crate::history::merge(&mut self.history, list) {
+                    crate::history::save(&self.history);
+                    self.emit(Ev::History(self.history.clone()));
                 }
             }
             Internal::Radio(batch, tracks) => {
@@ -790,6 +813,7 @@ impl Backend {
             self.local_now = true;
             self.local_done = false;
             self.local_gen += 1;
+            self.new_play();
             self.foreign_now = false;
             self.fix_at = None;
             self.pb.track = Some(self.known.get(&cur.uri).cloned().unwrap_or_else(|| cur.clone()));
@@ -928,6 +952,30 @@ impl Backend {
                 }
             }
         }
+    }
+
+    /// A new song started: it isn't in the history until it has played a while.
+    pub(crate) fn new_play(&mut self) {
+        self.heard = false;
+        self.play_at = now_ms() / 1000;
+    }
+
+    /// Called every few seconds: once the current song has played long enough, add it to the
+    /// listening history.
+    pub(crate) fn note_listen(&mut self) {
+        if self.heard || !self.pb.playing || self.pb.loading {
+            return;
+        }
+        let Some(t) = self.pb.track.clone() else { return };
+        if self.pb.position_now() < crate::history::counts_after(t.duration_ms) {
+            return;
+        }
+        self.heard = true;
+        let p = crate::history::Played { track: t, at: self.play_at, context: self.pb.context.clone() };
+        crate::history::push(&mut self.history, p.clone());
+        let list = self.history.clone();
+        tokio::task::spawn_blocking(move || crate::history::save(&list));
+        self.emit(Ev::Played(p));
     }
 
     /// The track to hand to Spotify's queue before the current one ends: our next one, unless
@@ -1085,6 +1133,36 @@ impl Backend {
             Cmd::ClearQueue => {
                 self.lineup.clear();
                 self.emit_pb();
+            }
+            Cmd::QueueMoveTo(from, to) => {
+                self.lineup.move_to(from, to);
+                self.emit_pb();
+            }
+            Cmd::NextToQueue(j) => {
+                self.lineup.rest_to_queue(j);
+                self.emit_pb();
+            }
+            Cmd::History => {
+                self.emit(Ev::History(self.history.clone()));
+                if !self.history_synced {
+                    self.history_synced = true;
+                    let tx = self.int_tx.clone();
+                    self.spawn_quiet(move |a| async move {
+                        let v = a.get("/me/player/recently-played?limit=50").await?;
+                        let _ = tx.send(Internal::Recent(crate::history::from_spotify(&v)));
+                        Ok(())
+                    });
+                }
+            }
+            Cmd::ClearHistory => {
+                self.history.clear();
+                crate::history::save(&self.history);
+                self.emit(Ev::History(Vec::new()));
+            }
+            Cmd::ForgetPlay(at) => {
+                self.history.retain(|p| p.at != at);
+                crate::history::save(&self.history);
+                self.emit(Ev::History(self.history.clone()));
             }
             Cmd::TogglePause if self.local_now => {
                 if self.local_done {

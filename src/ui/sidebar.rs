@@ -112,7 +112,8 @@ impl App {
                 self.acts.push(Act::Go(Route::Search));
             }
             2 => self.acts.push(Act::Go(Route::Library)),
-            _ => self.acts.push(Act::Go(Route::Local)),
+            3 => self.acts.push(Act::Go(Route::Local)),
+            _ => self.acts.push(Act::Go(Route::History)),
         }
     }
 
@@ -121,7 +122,8 @@ impl App {
             0 => self.route == Route::Home,
             1 => self.route == Route::Search,
             2 => self.route == Route::Library,
-            _ => self.route == Route::Local,
+            3 => self.route == Route::Local,
+            _ => self.route == Route::History,
         }
     }
 
@@ -401,8 +403,13 @@ pub(crate) const SIDEBAR_W: f32 = 272.0;
 pub(crate) const SIDEBAR_RAIL: f32 = 76.0;
 
 /// Sidebar menu entries (see `side_nav`).
-pub(crate) const NAV: [(&str, &str); 4] =
-    [(ic::HOME, "Home"), (ic::SEARCH, "Search"), (ic::LIBRARY, "Library"), (ic::FOLDER, "Local files")];
+pub(crate) const NAV: [(&str, &str); 5] = [
+    (ic::HOME, "Home"),
+    (ic::SEARCH, "Search"),
+    (ic::LIBRARY, "Library"),
+    (ic::FOLDER, "Local files"),
+    (ic::CLOCK, "Recently played"),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) enum LibSort {

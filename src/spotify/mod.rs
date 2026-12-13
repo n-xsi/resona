@@ -83,6 +83,15 @@ pub enum Cmd {
     /// Move queue item up (false) or down (true).
     QueueMove(usize, bool),
     ClearQueue,
+    /// Move queue item `.0` to position `.1`.
+    QueueMoveTo(usize, usize),
+    /// Move the j-th track of "next from" to the front of the queue.
+    NextToQueue(usize),
+    /// Send the whole listening history (answered with `Ev::History`).
+    History,
+    ClearHistory,
+    /// Forget the play that started at this time (Unix seconds).
+    ForgetPlay(u64),
     /// Find audio files in these folders (answered with `Ev::Local`).
     LocalScan(Vec<String>),
     /// Look up lyrics for a track (answered with `Ev::Lyrics`).
@@ -229,6 +238,8 @@ pub struct Playback {
     pub autoplay: Vec<Track>,
     /// Started from a single song; autoplay follows it.
     pub radio: bool,
+    /// How many tracks are left in the list (`upcoming` holds only the first of them).
+    pub rest_total: usize,
 }
 
 impl Default for Playback {
@@ -247,6 +258,7 @@ impl Default for Playback {
             upcoming: Vec::new(),
             autoplay: Vec::new(),
             radio: false,
+            rest_total: 0,
         }
     }
 }
@@ -263,6 +275,10 @@ impl Playback {
 }
 
 pub enum Ev {
+    /// The whole listening history, newest first.
+    History(Vec<crate::history::Played>),
+    /// A song just counted as played.
+    Played(crate::history::Played),
     NeedSetup,
     NeedLogin,
     LoggingIn(String),

@@ -38,8 +38,12 @@ Spotify app doesn't need to be running.
 - **Local files**: add folders of MP3, FLAC, M4A/AAC, OGG or WAV files and play them in the same
   queue as Spotify tracks. Tags and embedded cover art are read automatically.
 - **A real queue**: add to queue, play next, shuffle, repeat, and an up-next list that always
-  shows what will actually play. A song played on its own is followed by a radio of similar
-  songs.
+  shows what will actually play, plus a full queue page to manage it: drag songs to reorder
+  them, move songs from the list into your queue, skip or remove them. A song played on its own
+  is followed by a radio of similar songs.
+- **Listening history**: a Recently played page with every song you've played in Resona,
+  grouped by day and searchable, starting with your last 50 plays on Spotify. It stays on your
+  PC.
 - **Small and quick**: a single executable, GPU-drawn UI, cover art and library data cached on
   disk so it opens instantly.
 - **Updates itself**: new versions are downloaded from this repository's releases, checked
@@ -149,8 +153,8 @@ To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php
 ### Preview mode
 
 Set `RESONA_PREVIEW` to start with sample data and no account, which is handy for working on
-the interface. Values: `home`, `playlist`, `library`, `local`, `artist`, `settings`, `queue`,
-`lyrics`, `lyrics-ar`. `RESONA_PREVIEW_ART` can point to a folder of images to use as cover art,
+the interface. Values: `home`, `playlist`, `library`, `local`, `artist`, `album`, `settings`,
+`queue`, `queue-page`, `history`, `lyrics`, `lyrics-ar`. `RESONA_PREVIEW_ART` can point to a folder of images to use as cover art,
 `RESONA_PREVIEW_UPDATE=ready` or `downloading` shows the update prompts, and
 `RESONA_PREVIEW_TAB` opens a settings tab. `RESONA_PREVIEW_SONGS` can point to a JSON file shaped
 like Resona's cached home page (`recent`, `top_tracks`, `all_time`, `top_artists`, `albums`) to

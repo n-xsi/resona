@@ -59,6 +59,10 @@ pub enum Route {
     Library,
     /// Music files on this PC.
     Local,
+    /// Everything that plays next, to manage it.
+    Queue,
+    /// Songs played before.
+    History,
 }
 
 impl Route {
@@ -77,6 +81,7 @@ impl Route {
         Some(match k {
             "liked" => Route::Liked,
             "local" => Route::Local,
+            "history" => Route::History,
             "playlist" => Route::Playlist(id.into()),
             "album" => Route::Album(id.into()),
             "artist" => Route::Artist(id.into()),
@@ -147,6 +152,10 @@ pub struct App {
     /// Every song per artist id, for the artist page's "All songs".
     artist_songs: HashMap<String, Vec<Track>>,
     artist_songs_requested: std::collections::HashSet<String>,
+    /// Listening history, newest first, once asked for (see `page_history`).
+    history: Vec<crate::history::Played>,
+    history_asked: bool,
+    history_filter: String,
     search_q: String,
     search_sent: String,
     search_edit: Option<Instant>,
@@ -236,6 +245,9 @@ impl App {
             artist_view: ArtistView::default(),
             artist_songs: HashMap::new(),
             artist_songs_requested: Default::default(),
+            history: Vec::new(),
+            history_asked: false,
+            history_filter: String::new(),
             search_q: String::new(),
             search_sent: String::new(),
             search_edit: None,
@@ -347,6 +359,12 @@ impl App {
                 }
                 Ev::ArtistSongs(id, songs) => {
                     self.artist_songs.insert(id, songs);
+                }
+                Ev::History(list) => self.history = list,
+                Ev::Played(p) => {
+                    if self.history_asked {
+                        self.history.insert(0, p);
+                    }
                 }
                 Ev::Search(r) => {
                     if r.query == self.search_sent {
@@ -588,6 +606,8 @@ impl App {
             Action::NowPlaying => self.acts.push(Act::Immersive(!self.immersive)),
             Action::Fullscreen => self.acts.push(Act::Fullscreen(!self.fullscreen)),
             Action::Settings => self.acts.push(Act::Go(Route::Settings)),
+            Action::Queue => self.acts.push(Act::Go(Route::Queue)),
+            Action::History => self.acts.push(Act::Go(Route::History)),
         }
     }
 
@@ -610,6 +630,8 @@ impl App {
                         Route::Lyrics => self.page_lyrics(ui),
                         Route::Library => self.page_library(ui),
                         Route::Local => self.page_local(ui),
+                        Route::Queue => self.page_queue(ui),
+                        Route::History => self.page_history(ui),
                         Route::Search => self.page_search(ui),
                         Route::Artist(id) => self.page_artist(ui, &id),
                         r => {
