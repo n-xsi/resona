@@ -58,7 +58,9 @@ impl App {
         let state = self.updater.state();
         let desc = match &state {
             State::Disabled(why) => (*why).to_owned(),
-            State::Idle => "Resona keeps itself up to date from its GitHub releases.".into(),
+            State::Idle => {
+                "Resona looks for new versions on its GitHub releases and asks before installing one.".into()
+            }
             State::Checking => "Checking for updates…".into(),
             State::UpToDate => "You have the latest version.".into(),
             State::Available(r) => format!("Version {} is available.", r.version),

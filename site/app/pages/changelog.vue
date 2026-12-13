@@ -9,7 +9,7 @@ useHead({ title: 'Changelog · Resona' })
   <div class="wrap page">
     <h1>Changelog</h1>
     <p class="dim intro">
-      What changed in each version. Resona updates itself, so you get these as they come out. Downloads for every
+      What changed in each version. Resona tells you when a new one is out. Downloads for every
       version are on <a href="https://github.com/n-xsi/resona/releases">GitHub</a>.
     </p>
     <article v-for="e in entries" :id="`v${e.version}`" :key="e.version" class="entry">

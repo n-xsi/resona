@@ -2,9 +2,14 @@
 
 ## 0.5.1
 
-- **Package managers.** When Resona is installed system-wide by a package manager (under `/usr`
-  or `/opt`), it leaves updating to the package manager instead of updating itself. This
-  prepares for an Arch Linux (AUR) package, `resona-bin`.
+- **Updates wait for you.** Resona tells you when a new version is out and installs it only
+  when you click. If you had updates installing on their own (the old default), you're moved to
+  being asked first; you can switch back in **Settings → Updates**.
+- **No install script on Linux.** The Linux download is just the program, its launcher and its
+  icon: run `./resona` from wherever you unzip it, or copy the three files into place (the README
+  has the commands).
+- **Arch Linux: build from source.** `packaging/arch/PKGBUILD` builds and installs Resona
+  through pacman (`makepkg -si`). Installed system-wide by a package manager, Resona leaves updating to it.
 
 ## 0.5.0
 

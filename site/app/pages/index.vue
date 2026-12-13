@@ -57,7 +57,7 @@ const details = [
   ['Synced lyrics', 'Lyrics that follow the song, from LRCLIB, with a full-screen view coloured by the album art. Arabic, Hebrew and other right-to-left lyrics read the right way.'],
   ['Lossless audio', 'Playback goes through Spotify Soloist, Spotify’s own player, which streams lossless (up to 24-bit/44.1 kHz) for Premium accounts. The Spotify app doesn’t need to be running.'],
   ['Radio after a single song', 'Play one song on its own and Resona keeps going with similar ones, from the same artist, their genres and your favourites.'],
-  ['Updates itself', 'New versions download in the background, are checked against their published SHA-256, and install when you restart. Or turn that off.'],
+  ['Updates when you say so', 'Resona tells you when a new version is out. One click downloads it, checks it against its published SHA-256 and installs it. Or let updates install on their own.'],
   ['Small and quick', 'One executable, drawn on the GPU. Covers and library data are cached on disk, so it opens straight to your music.'],
   ['Shortcuts you choose', 'Every action has a shortcut, and every shortcut can be changed in Settings.'],
 ]
@@ -264,8 +264,8 @@ const meta = computed(() =>
           <p>
             On Windows, run the <a :href="rel?.setupUrl">setup file</a>. If SmartScreen asks, choose
             <strong>More info</strong>, then <strong>Run anyway</strong>. On Linux, unzip the
-            <a :href="rel?.linuxUrl">Linux download</a> and run <code>./install.sh</code>. Either way it installs for your
-            account only, with no admin rights needed.
+            <a :href="rel?.linuxUrl">Linux download</a> and run <code>./resona</code>; on Arch, build it with the
+            <a href="https://github.com/n-xsi/resona/tree/main/packaging/arch">PKGBUILD</a>. No admin rights needed on Windows.
           </p>
         </li>
         <li>

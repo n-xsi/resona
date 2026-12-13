@@ -48,3 +48,25 @@ jobs:
           name: linux-preview
           path: preview.png
           if-no-files-found: ignore
+
+  # Arch Linux: build and install from source with packaging/arch/PKGBUILD, as users would.
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel git rust
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: makepkg
+        run: |
+          useradd -m builder
+          chown -R builder "$GITHUB_WORKSPACE"
+          cd packaging/arch
+          # Installing the dependencies also checks that each one exists in Arch's repositories.
+          (. ./PKGBUILD && pacman -S --noconfirm --needed "${depends[@]}" "${makedepends[@]}")
+          sudo -u builder makepkg -f --noconfirm
+          pacman -U --noconfirm resona-*.pkg.tar.zst
+          pacman -Qi resona | head -5
+          pacman -Ql resona
+          test -x /usr/bin/resona

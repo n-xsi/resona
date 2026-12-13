@@ -25,6 +25,10 @@ pub struct Settings {
     pub shuffle: bool,
     /// How Resona keeps itself up to date.
     pub updates: UpdateMode,
+    /// Settings from before 0.5.1 had updates install on their own by default; they're moved
+    /// to asking first once (this marks it done). Missing from older files, so false there.
+    #[serde(default)]
+    pub updates_ask_first: bool,
     /// After a song played on its own, keep playing similar songs.
     pub radio: bool,
 }
@@ -32,16 +36,16 @@ pub struct Settings {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UpdateMode {
     /// Check now and then, download and install in the background; it applies on restart.
-    #[default]
     Auto,
-    /// Check now and then, and say when there's a new version.
+    /// Check now and then, and say when there's a new version; install only when asked.
+    #[default]
     Notify,
     /// Only check when asked to.
     Off,
 }
 
 impl UpdateMode {
-    pub const ALL: [UpdateMode; 3] = [UpdateMode::Auto, UpdateMode::Notify, UpdateMode::Off];
+    pub const ALL: [UpdateMode; 3] = [UpdateMode::Notify, UpdateMode::Auto, UpdateMode::Off];
     pub fn label(self) -> &'static str {
         match self {
             UpdateMode::Auto => "Install automatically",
@@ -59,7 +63,8 @@ impl Default for Settings {
             audio_cache_gb: 2,
             volume: 0.6,
             shuffle: false,
-            updates: UpdateMode::Auto,
+            updates: UpdateMode::Notify,
+            updates_ask_first: true,
             radio: true,
         }
     }
@@ -67,10 +72,18 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load() -> Self {
-        std::fs::read_to_string(data_dir().join("settings.json"))
+        let mut s: Self = std::fs::read_to_string(data_dir().join("settings.json"))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if !s.updates_ask_first {
+            s.updates_ask_first = true;
+            if s.updates == UpdateMode::Auto {
+                s.updates = UpdateMode::Notify;
+            }
+            s.save();
+        }
+        s
     }
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
@@ -182,5 +195,17 @@ pub fn trim_dir(dir: &Path, limit: u64) {
         if std::fs::remove_file(&path).is_ok() {
             total = total.saturating_sub(len);
         }
+    }
+}
+
+#[cfg(test)]
+mod update_mode_tests {
+    use super::*;
+
+    #[test]
+    fn older_settings_ask_before_updating() {
+        let old: Settings = serde_json::from_str(r#"{"client_id":"x","updates":"Auto"}"#).unwrap();
+        assert!(!old.updates_ask_first, "older files must go through the one-time move");
+        assert_eq!(Settings::default().updates, UpdateMode::Notify);
     }
 }

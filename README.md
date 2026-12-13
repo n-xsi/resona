@@ -47,9 +47,10 @@ Spotify app doesn't need to be running.
   PC.
 - **Small and quick**: a single executable, GPU-drawn UI, cover art and library data cached on
   disk so it opens instantly.
-- **Updates itself**: new versions are downloaded from this repository's releases, checked
-  against their published SHA-256, and installed in the background. Restart when it suits you.
-  In **Settings → Updates** you can install automatically, be asked first, or only check by hand.
+- **Updates when you say so**: Resona tells you when a new version is out, and one click
+  downloads it from this repository's releases, checks it against its published SHA-256 and
+  installs it. In **Settings → Updates** you can have updates install on their own instead, or
+  turn the check off.
 
 | | |
 |---|---|
@@ -66,17 +67,39 @@ for your user account (no admin rights needed) to `%LOCALAPPDATA%\Programs\Reson
 menu shortcut, an optional desktop shortcut, and an uninstaller in **Settings → Apps**.
 
 Prefer not to install? The release's `.zip` has the same `resona.exe`, which runs from any
-folder. Either way, Resona updates itself.
+folder. Either way, Resona tells you when there's a new version.
 
 Windows 10 or 11 (64-bit) is required. The installer isn't code-signed, so Windows SmartScreen may
 ask you to confirm: click **More info → Run anyway**.
 
 **Linux.** Download `resona-<version>-linux-x86_64.zip` from the
-[latest release](https://github.com/n-xsi/resona/releases/latest), unzip it and run
-`./install.sh`. It installs Resona for your user account (no root needed) to `~/.local/bin`,
-with a launcher in your app menu, and Resona updates itself there. `./install.sh --uninstall`
-removes it. You need 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36
-or later), X11 or Wayland, and PipeWire or PulseAudio for sound.
+[latest release](https://github.com/n-xsi/resona/releases/latest), unzip it and run `./resona`.
+Nothing needs installing. To have it in your app menu, put the three files where your desktop
+looks for them:
+
+```sh
+install -Dm755 resona ~/.local/bin/resona
+install -Dm644 resona.desktop ~/.local/share/applications/resona.desktop
+install -Dm644 resona.png ~/.local/share/icons/hicolor/256x256/apps/resona.png
+```
+
+(`~/.local/bin` needs to be on your `PATH`, as it is on most distributions.) To remove it,
+delete those three files.
+
+**Arch Linux.** `packaging/arch/PKGBUILD` builds Resona from source and installs it through
+pacman:
+
+```sh
+git clone https://github.com/n-xsi/resona.git
+cd resona/packaging/arch
+makepkg -si
+```
+
+Installed through pacman like this, Resona leaves updating to you (rebuild with `makepkg -si`
+after a `git pull`).
+
+You need 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later),
+X11 or Wayland, and PipeWire or PulseAudio for sound.
 
 ### 2. Connect your Spotify developer app
 

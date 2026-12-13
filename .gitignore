@@ -1,2 +1,7 @@
 /target
 *.log
+
+# makepkg (packaging/*)
+packaging/*/src/
+packaging/*/pkg/
+packaging/*/*.pkg.tar.*
