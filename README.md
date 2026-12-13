@@ -146,7 +146,10 @@ checkout.
 Set `RESONA_PREVIEW` to start with sample data and no account, which is handy for working on
 the interface. Values: `home`, `playlist`, `library`, `local`, `artist`, `settings`, `queue`,
 `lyrics`, `lyrics-ar`. `RESONA_PREVIEW_ART` can point to a folder of images to use as cover art,
-and `RESONA_PREVIEW_UPDATE=ready` or `downloading` shows the update prompts.
+`RESONA_PREVIEW_UPDATE=ready` or `downloading` shows the update prompts, and
+`RESONA_PREVIEW_TAB` opens a settings tab. `RESONA_PREVIEW_SONGS` can point to a JSON file shaped
+like Resona's cached home page (`recent`, `top_tracks`, `all_time`, `top_artists`, `albums`) to
+show real songs instead of made-up ones.
 
 ```powershell
 $env:RESONA_PREVIEW = "home"; cargo run --release

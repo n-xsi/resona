@@ -5,14 +5,31 @@ use crate::ui::*;
 impl App {
     /// Sample data for checking the layout without an account (RESONA_PREVIEW=1).
     pub(crate) fn preview(&mut self) {
-        // Local images (RESONA_PREVIEW_ART=<folder of jpgs>) stand in for cover art.
-        let pics: Vec<String> = std::env::var("RESONA_PREVIEW_ART")
+        // RESONA_PREVIEW_SONGS=<file> swaps the made-up songs for real ones: a JSON file shaped
+        // like the cached home page (recent, top_tracks, all_time, top_artists, albums).
+        let real: Option<Home> = std::env::var("RESONA_PREVIEW_SONGS")
+            .ok()
+            .and_then(|p| std::fs::read(p).ok())
+            .and_then(|b| serde_json::from_slice(&b).ok());
+        // Local images (RESONA_PREVIEW_ART=<folder of jpgs>) stand in for cover art; with real
+        // songs, their album covers do.
+        let mut pics: Vec<String> = std::env::var("RESONA_PREVIEW_ART")
             .ok()
             .and_then(|d| std::fs::read_dir(d).ok())
             .map(|rd| {
                 rd.flatten().map(|e| format!("file://{}", e.path().display().to_string().replace('\\', "/"))).collect()
             })
             .unwrap_or_default();
+        if let Some(h) = &real {
+            pics.clear();
+            for a in h.albums.iter().chain(h.recent.iter().chain(&h.top_tracks).filter_map(|t| t.album.as_ref())) {
+                if let Some(img) = a.images.first() {
+                    if !pics.contains(&img.url) {
+                        pics.push(img.url.clone());
+                    }
+                }
+            }
+        }
         let pic = |i: usize| -> Vec<model::Image> {
             if pics.is_empty() {
                 Vec::new()
@@ -29,7 +46,7 @@ impl App {
             images: pic(i),
             ..Default::default()
         };
-        let tracks: Vec<Track> = (1..=24)
+        let made_up: Vec<Track> = (1..=24)
             .map(|i| Track {
                 id: format!("t{i}"),
                 uri: format!("spotify:track:{i:022}"),
@@ -50,6 +67,10 @@ impl App {
                 ..Default::default()
             })
             .collect();
+        let tracks: Vec<Track> = match &real {
+            Some(h) => h.recent.iter().chain(&h.top_tracks).chain(&h.all_time).cloned().collect(),
+            None => made_up.clone(),
+        };
         self.phase = Phase::Ready;
         self.me = Some(Me { display_name: "Preview".into(), product: "premium".into(), ..Default::default() });
         self.library = (1..=12)
@@ -77,33 +98,50 @@ impl App {
                 }
             })
             .collect();
+        if real.is_some() {
+            // With real songs: one made-up playlist, and real albums for the rest.
+            self.library.truncate(1);
+        }
         self.library_loaded = true;
-        self.library_more = LibraryMore {
-            albums: ["Midnight Static", "Glass Houses", "Paper Moons", "Low Light"]
-                .iter()
-                .enumerate()
-                .map(|(i, n)| {
-                    let mut a = album(n, 80 + i);
-                    a.artists = vec![art(["Nova Lane", "The Hollows", "Iris Vale", "Kite Season"][i])];
-                    a
-                })
-                .collect(),
-            artists: ["Nova Lane", "The Hollows", "Iris Vale"]
-                .iter()
-                .enumerate()
-                .map(|(i, n)| Artist {
-                    id: format!("fa{i}"),
-                    name: (*n).into(),
-                    images: pic(90 + i),
-                    ..Default::default()
-                })
-                .collect(),
+        self.library_more = if let Some(h) = &real {
+            LibraryMore {
+                albums: h.albums.iter().take(12).cloned().collect(),
+                artists: h.top_artists.iter().take(4).cloned().collect(),
+            }
+        } else {
+            LibraryMore {
+                albums: ["Midnight Static", "Glass Houses", "Paper Moons", "Low Light"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| {
+                        let mut a = album(n, 80 + i);
+                        a.artists = vec![art(["Nova Lane", "The Hollows", "Iris Vale", "Kite Season"][i])];
+                        a
+                    })
+                    .collect(),
+                artists: ["Nova Lane", "The Hollows", "Iris Vale"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, n)| Artist {
+                        id: format!("fa{i}"),
+                        name: (*n).into(),
+                        images: pic(90 + i),
+                        ..Default::default()
+                    })
+                    .collect(),
+            }
         };
         self.side = SidePrefs {
             pins: vec!["playlist:p3".into()],
             recent: vec!["playlist:p1".into(), "album:alGlass Houses".into()],
             ..Default::default()
         };
+        if real.is_some() {
+            let keys: Vec<String> = self.library_more.albums.iter().map(|a| format!("album:{}", a.id)).collect();
+            self.side.pins = keys.iter().take(1).cloned().collect();
+            self.side.recent =
+                std::iter::once("playlist:p1".to_owned()).chain(keys.iter().skip(1).take(3).cloned()).collect();
+        }
         let local: Vec<Track> = ["Night Swim", "Static Bloom", "Glasshouse", "Orbit", "Half Light", "Paper Planes"]
             .iter()
             .enumerate()
@@ -154,29 +192,46 @@ impl App {
             Ok("albums") => self.side.kind = Some(LibKind::Album),
             _ => {}
         }
-        self.home = Some(Home {
-            recent: tracks.iter().take(8).cloned().collect(),
-            top_tracks: tracks.iter().skip(8).take(8).cloned().collect(),
-            top_artists: (1..=8)
-                .map(|i| Artist {
-                    id: format!("ar{i}"),
-                    name: ARTISTS[i as usize % ARTISTS.len()].into(),
-                    images: pic(30 + i),
-                    ..Default::default()
+        self.home = real.clone().map(|mut h| {
+            h.jump = h
+                .albums
+                .iter()
+                .skip(8)
+                .take(5)
+                .map(|a| Shortcut {
+                    key: format!("album:{}", a.id),
+                    title: a.name.clone(),
+                    subtitle: a.artists.first().map(|x| x.name.clone()).unwrap_or_default(),
+                    image: a.images.first().map(|i| i.url.clone()),
                 })
-                .collect(),
-            albums: (1..=8).map(|i| album(ALBUMS[i % ALBUMS.len()], 40 + i)).collect(),
-            all_time: tracks.iter().skip(12).take(10).cloned().collect(),
-            jump: (1..=5)
-                .map(|i| Shortcut {
-                    key: format!("album:j{i}"),
-                    title: ALBUMS[i % ALBUMS.len()].into(),
-                    subtitle: ARTISTS[(i + 2) % ARTISTS.len()].into(),
-                    image: pic(70 + i).first().map(|x| x.url.clone()),
-                })
-                .collect(),
-            slow_at: 0,
+                .collect();
+            h
         });
+        if real.is_none() {
+            self.home = Some(Home {
+                recent: tracks.iter().take(8).cloned().collect(),
+                top_tracks: tracks.iter().skip(8).take(8).cloned().collect(),
+                top_artists: (1..=8)
+                    .map(|i| Artist {
+                        id: format!("ar{i}"),
+                        name: ARTISTS[i as usize % ARTISTS.len()].into(),
+                        images: pic(30 + i),
+                        ..Default::default()
+                    })
+                    .collect(),
+                albums: (1..=8).map(|i| album(ALBUMS[i % ALBUMS.len()], 40 + i)).collect(),
+                all_time: tracks.iter().skip(12).take(10).cloned().collect(),
+                jump: (1..=5)
+                    .map(|i| Shortcut {
+                        key: format!("album:j{i}"),
+                        title: ALBUMS[i % ALBUMS.len()].into(),
+                        subtitle: ARTISTS[(i + 2) % ARTISTS.len()].into(),
+                        image: pic(70 + i).first().map(|x| x.url.clone()),
+                    })
+                    .collect(),
+                slow_at: 0,
+            });
+        }
         self.colls.insert(
             "playlist:p1".into(),
             Collection {
@@ -187,13 +242,28 @@ impl App {
                 image: pic(7).first().map(|i| i.url.clone()),
                 description: "Songs for the drive home, after the city goes quiet.".into(),
                 owner: "you".into(),
-                total: 24,
+                total: tracks.len() as u32,
                 tracks: tracks.clone(),
                 complete: true,
                 ..Default::default()
             },
         );
         self.requested.insert("playlist:p1".into());
+        if real.is_some() {
+            // The playlist's cover: a song's album that isn't shown in the library itself.
+            let cover = tracks
+                .iter()
+                .filter_map(|t| t.album.as_ref())
+                .find(|a| !self.library_more.albums.iter().any(|b| b.id == a.id))
+                .map(|a| a.images.clone())
+                .unwrap_or_default();
+            if let Some(p) = self.library.first_mut() {
+                p.images = cover.clone();
+            }
+            if let Some(c) = self.colls.get_mut("playlist:p1") {
+                c.image = cover.first().map(|i| i.url.clone());
+            }
+        }
         self.pb.track = tracks.get(2).cloned();
         self.pb.context = Some("playlist:p1".into());
         self.pb.position_ms = 61_000;
@@ -255,6 +325,13 @@ impl App {
                 } else {
                     en.to_vec()
                 };
+                self.pb.track = made_up.get(2).cloned();
+                if real.is_some() {
+                    // A made-up song shouldn't wear a real album's cover.
+                    if let Some(al) = self.pb.track.as_mut().and_then(|t| t.album.as_mut()) {
+                        al.images.clear();
+                    }
+                }
                 if let Some(t) = self.pb.track.as_mut() {
                     if words.len() == ar.len() {
                         t.name = "HAWA / هوا".into();
