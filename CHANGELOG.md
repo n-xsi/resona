@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.2
 
 - **Half the memory.** Resona now uses about 115 MB instead of about 220 MB. Fonts are read from
   Windows only as far as they're drawn, one graphics driver is loaded instead of three, and
