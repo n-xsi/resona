@@ -9,6 +9,7 @@ mod api;
 mod auth;
 mod backend;
 mod lyrics;
+mod radio;
 
 pub use backend::ANY_INDEX;
 

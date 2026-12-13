@@ -148,6 +148,26 @@ impl Lineup {
         Change::Foreign
     }
 
+    /// Radio: add songs to the end of the list (ones already in it are skipped).
+    pub fn extend(&mut self, tracks: Vec<Track>) {
+        for t in tracks {
+            if t.playable() && !self.seq.iter().any(|s| s.uri == t.uri) {
+                self.orig.push(t.clone());
+                self.seq.push(t);
+            }
+        }
+    }
+
+    /// How many songs are left after the current one (queue included).
+    pub fn left(&self) -> usize {
+        self.queue.len() + self.seq.len().saturating_sub(self.pos + 1)
+    }
+
+    /// Every URI the list has played or will play.
+    pub fn all_uris(&self) -> std::collections::HashSet<String> {
+        self.seq.iter().chain(&self.queue).map(|t| t.uri.clone()).collect()
+    }
+
     /// Move to the next track; returns it.
     pub fn advance(&mut self) -> Option<Track> {
         if !self.queue.is_empty() {

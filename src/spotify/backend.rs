@@ -14,6 +14,8 @@ pub(crate) enum Internal {
     /// A local file finished (or failed); the number says which play it was.
     LocalEnded(u64, Option<String>),
     Paired(Result<()>),
+    /// Radio songs for the lineup started as number `.0`.
+    Radio(u64, Vec<Track>),
 }
 
 pub(crate) struct Backend {
@@ -51,6 +53,12 @@ pub(crate) struct Backend {
     pub(crate) local_gen: u64,
     /// The local file finished with nothing after it; play starts it again.
     pub(crate) local_done: bool,
+    /// Counts lineups started, so late radio results for an old one are dropped.
+    pub(crate) radio_gen: u64,
+    /// Radio songs are being fetched.
+    pub(crate) radio_busy: bool,
+    /// Soloist reported it has nothing playing (the last song ended).
+    pub(crate) idle: bool,
 }
 
 impl Backend {
@@ -103,6 +111,9 @@ impl Backend {
             local_now: false,
             local_gen: 0,
             local_done: false,
+            radio_gen: 0,
+            radio_busy: false,
+            idle: false,
         }
     }
 
@@ -437,6 +448,7 @@ impl Backend {
     pub(crate) fn apply_status(&mut self, s: &str) {
         let now = self.pb.position_now();
         self.pb.playing = s == "playing" || s == "buffering";
+        self.idle = s == "idle";
         self.pb.loading = s == "buffering";
         self.pb.position_ms = now;
         self.pb.stamp = Instant::now();
@@ -484,6 +496,7 @@ impl Backend {
         }));
         if !same {
             let change = self.lineup.on_track(&t.uri);
+            self.top_up_radio();
             self.foreign_now = change == Change::Foreign;
             if change == Change::Foreign && self.lineup.managed && self.lineup.upcoming().next().is_some() {
                 // Spotify played something we didn't send (an old queue entry). Put our next
@@ -531,6 +544,31 @@ impl Backend {
                         self.pb.position_ms = 0;
                         self.pb.stamp = Instant::now();
                         self.emit_pb();
+                    }
+                }
+            }
+            Internal::Radio(batch, tracks) => {
+                if batch != self.radio_gen {
+                    return;
+                }
+                self.radio_busy = false;
+                log::info!("radio: adding {} songs", tracks.len());
+                if tracks.is_empty() {
+                    // Nothing found: leave it to Spotify's autoplay, if it has anything.
+                    if self.idle && !self.local_now {
+                        self.engine.command("skip_next", json!({}));
+                    }
+                    return;
+                }
+                for t in &tracks {
+                    self.known.insert(t.uri.clone(), t.clone());
+                }
+                self.lineup.extend(tracks);
+                self.emit_pb();
+                // The song already ended while these were being picked: carry on.
+                if self.idle && !self.local_now {
+                    if let Some(t) = self.lineup.advance() {
+                        self.start_track(t, 0).await;
                     }
                 }
             }
@@ -690,6 +728,8 @@ impl Backend {
             || key.starts_with("album:")
             || key.starts_with("artist:");
         self.lineup.start(&key, &tracks, &target, shuffle, !collection);
+        self.radio_gen += 1;
+        self.radio_busy = false;
         log::info!(
             "play {key}: \"{}\" (shuffle {shuffle}, {}, {} tracks)",
             target.name,
@@ -698,6 +738,38 @@ impl Backend {
         );
         self.pb.context = Some(key);
         self.start_track(target, position_ms).await;
+        self.top_up_radio();
+    }
+
+    /// For a song started on its own, keep a few songs lined up after it. Spotify's own autoplay
+    /// suggestions are used when it has them; otherwise Resona picks (see radio.rs). Spotify's
+    /// autoplay can't be relied on: it's off for some accounts and never starts after a plain
+    /// list of songs on others.
+    pub(crate) fn top_up_radio(&mut self) {
+        if !self.settings.radio
+            || !self.lineup.radio
+            || !self.lineup.managed
+            || self.radio_busy
+            || self.lineup.left() >= 5
+        {
+            return;
+        }
+        let Some(seed) = self.pb.track.clone().filter(|t| !t.id.is_empty()) else { return };
+        let exclude = self.lineup.all_uris();
+        let suggested: Vec<Track> = self.autoplay.iter().filter(|t| !exclude.contains(&t.uri)).cloned().collect();
+        if suggested.len() >= 3 {
+            log::info!("radio: adding {} of Spotify's autoplay suggestions", suggested.len());
+            self.lineup.extend(suggested);
+            self.emit_pb();
+            return;
+        }
+        self.radio_busy = true;
+        let (batch, tx) = (self.radio_gen, self.int_tx.clone());
+        self.spawn_quiet(move |a| async move {
+            let tracks = a.radio(&seed, &exclude).await;
+            let _ = tx.send(Internal::Radio(batch, tracks));
+            Ok(())
+        });
     }
 
     /// Hand Spotify the lineup, starting with `cur`.
@@ -820,7 +892,9 @@ impl Backend {
                     log::info!("queue changed: continuing with \"{}\"", t.name);
                     self.start_track(t, 0).await;
                 }
-                // Nothing left of ours: let Spotify's autoplay take over.
+                // Nothing left of ours. Radio picks may still be on their way (they start the
+                // next song when they arrive); otherwise let Spotify carry on.
+                None if self.lineup.radio && self.radio_busy => {}
                 None => {
                     self.engine.command("skip_next", json!({}));
                 }

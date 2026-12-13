@@ -25,6 +25,8 @@ pub struct Settings {
     pub shuffle: bool,
     /// How Resona keeps itself up to date.
     pub updates: UpdateMode,
+    /// After a song played on its own, keep playing similar songs.
+    pub radio: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +60,7 @@ impl Default for Settings {
             volume: 0.6,
             shuffle: false,
             updates: UpdateMode::Auto,
+            radio: true,
         }
     }
 }
