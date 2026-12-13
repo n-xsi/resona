@@ -275,7 +275,7 @@ impl App {
             Ok("library") => self.route = Route::Library,
             Ok("local") => self.route = Route::Local,
             Ok("settings") => self.route = Route::Settings,
-            Ok("artist") => {
+            Ok(page @ ("artist" | "album")) => {
                 let a = Artist {
                     id: "ar1".into(),
                     name: "Nova Lane".into(),
@@ -311,8 +311,42 @@ impl App {
                     },
                 );
                 self.artist_songs.insert("ar1".into(), tracks.clone());
-                self.artist_view = ArtistView::preview("ar1", &std::env::var("RESONA_PREVIEW_TAB").unwrap_or_default());
+                self.artist_view = ArtistView::on_tab("ar1", &std::env::var("RESONA_PREVIEW_TAB").unwrap_or_default());
                 self.route = Route::Artist("ar1".into());
+                if page == "album" {
+                    // The artist's newest album, with songs of its own.
+                    let mut al = self.artists["artist:ar1"].albums[0].clone();
+                    al.label = "Harbor Lights Records".into();
+                    al.artists = vec![model::ArtistRef { id: "ar1".into(), name: "Nova Lane".into() }];
+                    let songs: Vec<Track> = tracks
+                        .iter()
+                        .take(11)
+                        .map(|t| Track {
+                            album: Some(al.clone()),
+                            artists: vec![model::ArtistRef { id: "ar1".into(), name: "Nova Lane".into() }],
+                            ..t.clone()
+                        })
+                        .collect();
+                    let key = format!("album:{}", al.id);
+                    self.colls.insert(
+                        key.clone(),
+                        Collection {
+                            key: key.clone(),
+                            kind: Some(Kind::Album),
+                            id: al.id.clone(),
+                            title: al.name.clone(),
+                            artists: al.artists.clone(),
+                            year: al.year().to_owned(),
+                            image: al.images.first().map(|i| i.url.clone()),
+                            total: songs.len() as u32,
+                            tracks: songs,
+                            complete: true,
+                            ..Default::default()
+                        },
+                    );
+                    self.requested.insert(key);
+                    self.route = Route::Album(al.id.clone());
+                }
             }
             Ok("queue") => self.show_queue = true,
             Ok("lyrics") | Ok("full") | Ok("lyrics-ar") => {

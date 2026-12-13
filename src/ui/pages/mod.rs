@@ -7,5 +7,5 @@ mod library;
 mod local;
 mod search;
 
-pub(crate) use artist::ArtistView;
+pub(crate) use artist::{ArtistView, art_tint, section_head};
 pub(crate) use local::*;

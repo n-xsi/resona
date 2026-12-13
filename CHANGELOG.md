@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Redesigned album pages to match: a header tinted with the cover's colour, with the release type,
+  the artists (with a photo) as links, and the year, song count and length; the release date and
+  label under the tracklist; and a shelf of more releases by the same artist.
 - Fixed a split second of a different song playing when a song ended. When what's coming up has
   changed (songs added to the queue, radio picks), Resona now hands the next song to Spotify's
   player shortly before the end, instead of switching over at the last moment.

@@ -51,8 +51,8 @@ const GROUPS: [(&str, &str); 4] =
     [("album", "Albums"), ("single", "Singles & EPs"), ("compilation", "Compilations"), ("appears_on", "Appears on")];
 
 impl ArtistView {
-    /// For previews: open `id` on a tab (songs, discography).
-    pub(crate) fn preview(id: &str, tab: &str) -> Self {
+    /// Open artist `id` on a tab (songs, discography; anything else is the overview).
+    pub(crate) fn on_tab(id: &str, tab: &str) -> Self {
         let tab = match tab {
             "songs" => ArtistTab::Songs,
             "discography" => ArtistTab::Discography,
@@ -337,7 +337,7 @@ impl App {
     }
 
     /// An album or single, subtitled with its year and kind (the artist is already known).
-    fn release_card(&mut self, ui: &mut Ui, rect: Rect, al: &Album) {
+    pub(crate) fn release_card(&mut self, ui: &mut Ui, rect: Rect, al: &Album) {
         let key = format!("album:{}", al.id);
         let here = self.is_ctx(&key);
         let kind = match (al.album_group.as_str(), al.album_type.as_str()) {
