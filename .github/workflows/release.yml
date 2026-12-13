@@ -112,3 +112,47 @@ jobs:
         run: |
           if [ -n "$HOOK" ]; then curl -fsS -X POST "$HOOK" > /dev/null && echo "Website rebuild started"
           else echo "No CF_PAGES_DEPLOY_HOOK secret; skipping"; fi
+
+  # Arch Linux: build the resona-bin package from the published zip to check it, then publish it
+  # to the AUR (only when the AUR_SSH_KEY secret is set).
+  aur:
+    needs: publish
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the package
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git openssh curl
+          version="${GITHUB_REF_NAME#v}"
+          sha=$(curl -fsSL "https://github.com/${{ github.repository }}/releases/download/$GITHUB_REF_NAME/resona-$version-linux-x86_64.zip.sha256" | cut -d' ' -f1)
+          useradd -m builder
+          mkdir /pkg && cp packaging/aur/PKGBUILD /pkg/
+          sed -i "s/@VERSION@/$version/; s/@SHA256@/$sha/" /pkg/PKGBUILD
+          chown -R builder /pkg
+          cd /pkg
+          # Installing the dependencies also checks that each one exists in Arch's repositories.
+          (. ./PKGBUILD && pacman -S --noconfirm --needed "${depends[@]}")
+          sudo -u builder makepkg -f --noconfirm
+          sudo -u builder makepkg --printsrcinfo > .SRCINFO
+          pacman -Qip resona-bin-*.pkg.tar.zst | head -12
+          pacman -Qlp resona-bin-*.pkg.tar.zst
+
+      - name: Publish to the AUR
+        env:
+          KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "No AUR_SSH_KEY secret; skipping"; exit 0; fi
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur -o IdentitiesOnly=yes"
+          git clone ssh://aur@aur.archlinux.org/resona-bin.git /aur
+          cp /pkg/PKGBUILD /pkg/.SRCINFO /aur/
+          cd /aur
+          git config user.name "n-xsi"
+          git config user.email "n-xsi@users.noreply.github.com"
+          git add PKGBUILD .SRCINFO
+          git diff --cached --quiet && { echo "AUR package already up to date"; exit 0; }
+          git commit -m "Update to ${GITHUB_REF_NAME#v}"
+          git push origin HEAD:master

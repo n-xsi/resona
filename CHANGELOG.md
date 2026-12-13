@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- **Package managers.** When Resona is installed system-wide by a package manager (under `/usr`
+  or `/opt`), it leaves updating to the package manager instead of updating itself. This
+  prepares for an Arch Linux (AUR) package, `resona-bin`.
+
 ## 0.5.0
 
 - **Linux.** Resona now runs on 64-bit Linux (X11 or Wayland). Download the Linux zip, unzip it

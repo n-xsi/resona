@@ -229,6 +229,10 @@ fn disabled_reason() -> Option<&'static str> {
     if exe.ancestors().skip(1).any(|d| d.join("Cargo.toml").is_file()) {
         return Some("This copy was built from source; update it with git.");
     }
+    // Installed by a package manager (the AUR package, say): it updates Resona, not Resona itself.
+    if cfg!(not(windows)) && (exe.starts_with("/usr") || exe.starts_with("/opt")) {
+        return Some("Resona was installed by your package manager; it updates Resona too.");
+    }
     None
 }
 
