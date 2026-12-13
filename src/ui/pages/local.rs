@@ -117,7 +117,7 @@ impl App {
         }
         ui.add_space(18.0);
 
-        // Folders, each opening in Explorer; the cross stops looking there.
+        // Folders, each opening in the file manager; the cross stops looking there.
         small_label(ui, "FOLDERS");
         let mut remove = None;
         ui.horizontal_wrapped(|ui| {
@@ -137,7 +137,7 @@ impl App {
                         Sense::click(),
                     )
                     .on_hover_cursor(CursorIcon::PointingHand)
-                    .on_hover_text(format!("{d}\nClick to open in File Explorer"));
+                    .on_hover_text(format!("{d}\nClick to open the folder"));
                 let x_r = Rect::from_center_size(pos2(r.right() - 17.0, r.center().y), vec2(24.0, 24.0));
                 let xresp = ui
                     .interact(x_r, Id::unique(("dir-x", d)), Sense::click())
@@ -163,7 +163,7 @@ impl App {
                     if xresp.hovered() { TEXT } else { DIM },
                 );
                 if open.clicked() {
-                    let _ = std::process::Command::new("explorer").arg(d).spawn();
+                    open_folder(std::path::Path::new(d));
                 }
                 if xresp.clicked() {
                     remove = Some(d.clone());
@@ -218,6 +218,12 @@ impl App {
     }
 }
 
+/// Opens the file manager at a folder.
+pub(crate) fn open_folder(dir: &std::path::Path) {
+    let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
+    let _ = std::process::Command::new(program).arg(dir).spawn();
+}
+
 /// Opens the file manager at the file (selected, on Windows).
 pub(crate) fn show_in_folder(p: &std::path::Path) {
     #[cfg(windows)]
@@ -227,7 +233,7 @@ pub(crate) fn show_in_folder(p: &std::path::Path) {
     }
     #[cfg(not(windows))]
     if let Some(dir) = p.parent() {
-        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+        open_folder(dir);
     }
 }
 
