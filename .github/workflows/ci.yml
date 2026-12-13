@@ -31,7 +31,7 @@ jobs:
       # Start the preview on a virtual display (software Vulkan) and keep a screenshot.
       - name: Smoke test
         run: |
-          sudo apt-get install -y xvfb libxkbcommon-x11-0 mesa-vulkan-drivers imagemagick fonts-noto-cjk
+          sudo apt-get install -y xvfb libxkbcommon-x11-0 libegl1 libgl1-mesa-dri mesa-vulkan-drivers imagemagick fonts-noto-cjk
           export DISPLAY=:99
           Xvfb :99 -screen 0 1440x900x24 &
           sleep 2

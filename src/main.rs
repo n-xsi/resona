@@ -40,7 +40,12 @@ fn graphics_backend() -> eframe::wgpu::Backends {
     let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
     let vulkan = adapters.iter().any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu);
     log::info!("graphics: {}", if vulkan { "Vulkan" } else { "no Vulkan driver, using the fallback" });
-    let fallback = if cfg!(windows) { wgpu::Backends::DX12 | wgpu::Backends::GL } else { wgpu::Backends::GL };
+    // Without a GPU driver, Linux still has OpenGL or a software Vulkan (Mesa) to draw with.
+    let fallback = if cfg!(windows) {
+        wgpu::Backends::DX12 | wgpu::Backends::GL
+    } else {
+        wgpu::Backends::GL | wgpu::Backends::VULKAN
+    };
     if vulkan { wgpu::Backends::VULKAN } else { fallback }
 }
 
