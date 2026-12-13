@@ -282,8 +282,7 @@ const meta = computed(() =>
 }
 
 .hero h1 {
-  max-width: 13ch;
-  font-size: clamp(52px, 8.4vw, 104px);
+  font-size: clamp(52px, 8.8vw, 112px);
   line-height: 0.98;
   letter-spacing: -0.04em;
 }
