@@ -2,6 +2,17 @@
 
 use crate::ui::*;
 
+/// Narrowest the banner's text column gets: enough for the title and the button row.
+const HERO_TEXT_MIN: f32 = 300.0;
+/// Smaller than this, the banner drops its cover.
+const HERO_ART_MIN: f32 = 150.0;
+/// The banner's usual height; it grows when a title needs more.
+const HERO_H: f32 = 296.0;
+/// From the banner's top to the title: greeting, then the overline.
+const HERO_TOP: f32 = 30.0 + 34.0 + 24.0;
+/// From the top of the button row to the banner's bottom: buttons, gap, rotation bars.
+const HERO_BOTTOM: f32 = 44.0 + 22.0 + 30.0;
+
 impl App {
     pub(crate) fn page_home(&mut self, ui: &mut Ui) {
         let Some(home) = self.home.take() else {
@@ -163,7 +174,26 @@ impl App {
     pub(crate) fn home_hero(&mut self, ui: &mut Ui, picks: &[Track], overline: &str, key: &str) {
         let n = picks.len();
         let w = ui.available_width();
-        let h = 296.0;
+
+        // Columns. The text keeps at least HERO_TEXT_MIN; the cover shrinks to make room and is
+        // left out when it would get too small to be worth showing.
+        let (pad, gap, inset) = (34.0, 40.0, 26.0);
+        let side = (HERO_H - 2.0 * inset).min(w - pad - HERO_TEXT_MIN - gap - inset);
+        let show_art = side >= HERO_ART_MIN;
+        let tw = if show_art { w - pad - side - gap - inset } else { w - 2.0 * pad };
+
+        // Height: enough for the tallest pick's text above the buttons, so nothing overlaps and
+        // the banner keeps one height while it rotates.
+        let text_h = picks
+            .iter()
+            .map(|t| {
+                let title = line_galley(ui, &t.name, heavy(fit_title(ui, &t.name, tw, 50.0)), TEXT, tw).size().y;
+                let artist = line_galley(ui, &t.artist_line(), semi(17.0), TEXT, tw).size().y;
+                let meta = line_galley(ui, "Album  ·  2024", body(13.5), DIM, tw).size().y;
+                HERO_TOP + title + 4.0 + artist + 2.0 + meta
+            })
+            .fold(0.0, f32::max);
+        let h = HERO_H.max(text_h + 22.0 + HERO_BOTTOM);
         let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
         let hovering = ui.rect_contains_pointer(rect);
         // Rotate through the picks unless the pointer is on the banner.
@@ -198,17 +228,16 @@ impl App {
         };
         ui.painter().rect_filled(rect, R_PANEL, lerp_color(PANEL, tint, 0.10));
 
-        let pad = 34.0;
-        let side = h - 2.0 * 26.0;
-        let img = Rect::from_min_size(pos2(rect.right() - side - 26.0, rect.top() + 26.0), vec2(side, side));
-        ui.painter().add(
-            egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(110) }
-                .as_shape(img, R_ART),
-        );
-        art(ui, img, url.as_deref(), R_ART, ic::NOTE);
-
         let left = rect.left() + pad;
-        let tw = (img.left() - 40.0 - left).max(120.0);
+        if show_art {
+            let img =
+                Rect::from_min_size(pos2(rect.right() - side - inset, rect.center().y - side / 2.0), vec2(side, side));
+            ui.painter().add(
+                egui::epaint::Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(110) }
+                    .as_shape(img, R_ART),
+            );
+            art(ui, img, url.as_deref(), R_ART, ic::NOTE);
+        }
         let mut y = rect.top() + 30.0;
         let hello = greeting(self.me.as_ref().map(|m| m.display_name.as_str()).unwrap_or(""));
         let g = line_galley(ui, &hello, semi(14.0), DIM, tw);
@@ -236,7 +265,7 @@ impl App {
 
         let here = self.cur_uri().as_deref() == Some(t.uri.as_str());
         let playing = here && self.pb.playing;
-        let by = rect.bottom() - 30.0 - 22.0 - 44.0;
+        let by = rect.bottom() - HERO_BOTTOM;
         let br = Rect::from_min_size(pos2(left, by), vec2(132.0, 44.0));
         if accent_pill(ui, br, if playing { "Pause" } else { "Listen Now" }, Id::unique("hero-listen")).clicked() {
             self.acts.push(if here {

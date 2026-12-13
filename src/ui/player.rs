@@ -92,8 +92,8 @@ impl App {
         let block = Rect::from_min_max(pos2(card.left(), card.bottom() - block_h), card.max);
         let progress_y = block.top() - 30.0;
 
-        // Cover.
-        let room = progress_y - 92.0 - (hy + 24.0);
+        // Cover. Below it: title (~27), artists (21), album (~16) and a gap above the slider.
+        let room = progress_y - 108.0 - (hy + 26.0);
         let size = (card.width() - 100.0).min(room).max(72.0);
         let ar = Rect::from_min_size(pos2(card.center().x - size / 2.0, hy + 26.0), vec2(size, size));
         art(ui, ar, track.as_ref().and_then(|t| t.image(300)).as_deref(), R_CARD, ic::NOTE);
@@ -127,7 +127,8 @@ impl App {
                     Id::unique("np-artists"),
                 );
                 y += 21.0;
-                if let Some(al) = &t.album {
+                // Skipped when the window is too short for it to clear the progress bar.
+                if let Some(al) = t.album.as_ref().filter(|_| y + 16.0 <= progress_y - 12.0) {
                     let g = line_galley(ui, &al.name, body(12.0), DIMMER, maxw);
                     ui.painter().galley(pos2(cx - g.size().x / 2.0, y), g, DIMMER);
                 }
