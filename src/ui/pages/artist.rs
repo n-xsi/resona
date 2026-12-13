@@ -42,6 +42,8 @@ pub(crate) struct ArtistView {
     sort: SongSort,
     /// Show 10 popular songs instead of 5.
     more: bool,
+    /// Bring the tabs to the top of the view on the next frame (after "Show all").
+    scroll_to_tabs: bool,
 }
 
 /// Release groups as Spotify names them, with their headings.
@@ -81,6 +83,11 @@ impl App {
         ];
         let cur = tabs.iter().position(|(t, _)| *t == self.artist_view.tab).unwrap_or(0);
         let labels: Vec<&str> = tabs.iter().map(|(_, l)| *l).collect();
+        let tabs_top = ui.cursor().top();
+        if std::mem::take(&mut self.artist_view.scroll_to_tabs) {
+            let r = Rect::from_min_size(pos2(ui.cursor().left(), tabs_top - 16.0), vec2(1.0, 34.0));
+            ui.scroll_to_rect(r, Some(egui::Align::Min));
+        }
         if let Some(i) = chip_row(ui, &labels, cur, "artist-tab") {
             self.artist_view.tab = tabs[i].0;
             self.artist_view.group = None;
@@ -164,6 +171,7 @@ impl App {
         // (The All songs tab is right below when there's no room for it here.)
         if r.right() <= right && ghost_pill(ui, r, "All songs", Id::unique(("artist-all", key))).clicked() {
             self.artist_view.tab = ArtistTab::Songs;
+            self.artist_view.scroll_to_tabs = true;
         }
 
         if side {
@@ -284,6 +292,7 @@ impl App {
             if section_head(ui, title, more) {
                 self.artist_view.tab = ArtistTab::Discography;
                 self.artist_view.group = Some(g);
+                self.artist_view.scroll_to_tabs = true;
             }
             self.shelf(ui, &items, |s, ui, rect, _i, al| s.release_card(ui, rect, al));
             ui.add_space(24.0);
