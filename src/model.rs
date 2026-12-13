@@ -55,6 +55,9 @@ pub struct Album {
     pub total_tracks: u32,
     #[serde(default, deserialize_with = "nd")]
     pub label: String,
+    /// On an artist's release list: album, single, compilation or appears_on.
+    #[serde(default, deserialize_with = "nd")]
+    pub album_group: String,
 }
 
 impl Album {

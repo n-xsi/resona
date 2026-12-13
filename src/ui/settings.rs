@@ -69,28 +69,10 @@ impl App {
     }
 
     fn settings_tabs(&mut self, ui: &mut Ui) {
-        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
-        let mut x = bar.left();
-        for t in SettingsTab::ALL {
-            let on = self.settings_tab == t;
-            let g = ui.painter().layout_no_wrap(t.label().into(), semi(13.0), TEXT);
-            let r = Rect::from_min_size(pos2(x, bar.top() + 1.0), vec2(g.size().x + 28.0, 32.0));
-            let resp = ui
-                .interact(r, Id::unique(("settings-tab", t.label())), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand);
-            let fill = if on {
-                ACCENT
-            } else if resp.hovered() {
-                HOVER
-            } else {
-                RAISED
-            };
-            ui.painter().rect_filled(r, 16, fill);
-            ui.painter().galley(r.center() - g.size() / 2.0, g, TEXT);
-            if resp.clicked() {
-                self.settings_tab = t;
-            }
-            x = r.right() + 8.0;
+        let labels: Vec<&str> = SettingsTab::ALL.iter().map(|t| t.label()).collect();
+        let cur = SettingsTab::ALL.iter().position(|t| *t == self.settings_tab).unwrap_or(0);
+        if let Some(i) = chip_row(ui, &labels, cur, "settings-tab") {
+            self.settings_tab = SettingsTab::ALL[i];
         }
     }
 

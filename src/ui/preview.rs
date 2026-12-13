@@ -288,9 +288,30 @@ impl App {
                     ArtistPage {
                         artist: a,
                         top: tracks.iter().take(5).cloned().collect(),
-                        albums: (1..=6).map(|i| album(ALBUMS[i % ALBUMS.len()], 50 + i)).collect(),
+                        albums: (0..14)
+                            .map(|i| {
+                                let mut al = album(
+                                    &format!("{} {}", ALBUMS[i % ALBUMS.len()], ["", "II", "III"][i / 7])
+                                        .trim()
+                                        .to_owned(),
+                                    50 + i,
+                                );
+                                let (group, kind) = match i {
+                                    0..=3 => ("album", "album"),
+                                    4..=10 => ("single", "single"),
+                                    _ => ("appears_on", "album"),
+                                };
+                                al.album_group = group.into();
+                                al.album_type = kind.into();
+                                al.total_tracks = if kind == "single" { 1 + (i as u32 % 5) } else { 12 };
+                                al.release_date = format!("{}-0{}-01", 2026 - i / 2, 1 + i % 9);
+                                al
+                            })
+                            .collect(),
                     },
                 );
+                self.artist_songs.insert("ar1".into(), tracks.clone());
+                self.artist_view = ArtistView::preview("ar1", &std::env::var("RESONA_PREVIEW_TAB").unwrap_or_default());
                 self.route = Route::Artist("ar1".into());
             }
             Ok("queue") => self.show_queue = true,

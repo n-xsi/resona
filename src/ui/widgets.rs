@@ -10,18 +10,6 @@ pub(crate) fn capitalize(s: &str) -> String {
     }
 }
 
-pub(crate) fn group_digits(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
-}
-
 pub(crate) fn line_galley(ui: &Ui, text: &str, font: FontId, color: Color32, max_w: f32) -> Arc<Galley> {
     let mut job = crate::ui::bidi::job(text, font, color);
     job.wrap = egui::text::TextWrapping {
@@ -285,6 +273,48 @@ pub(crate) fn accent_pill(ui: &mut Ui, rect: Rect, label: &str, id: Id) -> Respo
     ui.painter().rect_filled(rect, CornerRadius::same((rect.height() / 2.0) as u8), fill);
     ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, semi(14.0), ON_ACCENT);
     resp
+}
+
+/// A pill with an outline instead of a fill, for a secondary action beside `accent_pill`.
+pub(crate) fn ghost_pill(ui: &mut Ui, rect: Rect, label: &str, id: Id) -> Response {
+    let resp = ui.interact(rect, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let ring = if resp.hovered() { ACCENT_HOT } else { Color32::from_rgb(0x8A, 0x8A, 0x98) };
+    let r = CornerRadius::same((rect.height() / 2.0) as u8);
+    ui.painter().rect_stroke(rect.shrink(0.75), r, Stroke::new(1.5, ring), egui::StrokeKind::Inside);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        semi(14.0),
+        if resp.hovered() { ACCENT_HOT } else { TEXT },
+    );
+    resp
+}
+
+/// A row of rounded tabs; returns the index clicked.
+pub(crate) fn chip_row(ui: &mut Ui, labels: &[&str], selected: usize, salt: &str) -> Option<usize> {
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+    let mut x = bar.left();
+    let mut out = None;
+    for (i, label) in labels.iter().enumerate() {
+        let g = ui.painter().layout_no_wrap((*label).into(), semi(13.0), TEXT);
+        let r = Rect::from_min_size(pos2(x, bar.top() + 1.0), vec2(g.size().x + 28.0, 32.0));
+        let resp = ui.interact(r, Id::unique((salt, i)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let fill = if i == selected {
+            ACCENT
+        } else if resp.hovered() {
+            HOVER
+        } else {
+            RAISED
+        };
+        ui.painter().rect_filled(r, 16, fill);
+        ui.painter().galley(r.center() - g.size() / 2.0, g, TEXT);
+        if resp.clicked() && i != selected {
+            out = Some(i);
+        }
+        x = r.right() + 8.0;
+    }
+    out
 }
 
 /// Round outlined icon button next to the pill (heart, shuffle).

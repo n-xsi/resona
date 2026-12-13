@@ -30,6 +30,8 @@ Spotify app doesn't need to be running.
   sidebar you can filter, sort, pin to, and collapse into a slim rail (<kbd>Ctrl</kbd>+<kbd>B</kbd>).
 - **Home**: shortcuts to the places you were just listening, then shelves of recently played,
   top artists, songs on repeat and saved albums.
+- **Artist pages** with popular songs, their latest release, every song they're on and their
+  whole discography.
 - **Synced lyrics** from [LRCLIB](https://lrclib.net), with a full-screen view whose background
   is an animated gradient taken from the cover's colours. Right-to-left lyrics (Arabic, Hebrew,
   ...) are laid out correctly.

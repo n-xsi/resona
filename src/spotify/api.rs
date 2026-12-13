@@ -522,17 +522,15 @@ impl Api {
     pub(crate) async fn artist(&self, id: &str) -> Result<()> {
         let key = format!("artist:{id}");
         if let Some(a) = config::load_json::<ArtistPage>(&key) {
+            // Pages saved before releases were grouped are refreshed straight away.
+            let grouped = a.albums.iter().all(|al| !al.album_group.is_empty());
             self.emit(Ev::Artist(a));
-            if config::json_age(&key).is_some_and(|d| d < Duration::from_secs(12 * 3600)) {
+            if grouped && config::json_age(&key).is_some_and(|d| d < Duration::from_secs(12 * 3600)) {
                 return Ok(());
             }
         }
-        let (u1, u2, u3) = (
-            format!("/artists/{id}"),
-            format!("/artists/{id}/top-tracks?market=from_token"),
-            format!("/artists/{id}/albums?include_groups=album,single&limit=10"),
-        );
-        let (a, top, albums) = tokio::join!(self.get(&u1), self.get(&u2), self.get(&u3));
+        let (u1, u2) = (format!("/artists/{id}"), format!("/artists/{id}/top-tracks?market=from_token"));
+        let (a, top, albums) = tokio::join!(self.get(&u1), self.get(&u2), self.discography(id));
         let artist: Artist = serde_json::from_value(a?).unwrap_or_default();
         let mut top_tracks = top.map(|v| model::list::<Track>(v.get("tracks"))).unwrap_or_default();
         if top_tracks.is_empty() && !artist.name.is_empty() {
@@ -546,13 +544,84 @@ impl Api {
                     .collect();
             }
         }
-        let page = ArtistPage {
-            artist,
-            top: top_tracks,
-            albums: albums.map(|v| model::page::<Album>(&v, None).items).unwrap_or_default(),
-        };
+        let page = ArtistPage { artist, top: top_tracks, albums };
         config::save_json(&key, &page);
         self.emit(Ev::Artist(page));
+        Ok(())
+    }
+
+    /// All of an artist's releases (albums, singles, compilations, appearances), newest first
+    /// within each group. Pages of 10, fetched together once the total is known.
+    pub(crate) async fn discography(&self, id: &str) -> Vec<Album> {
+        const MAX: u64 = 200;
+        let url = |offset: u64| {
+            format!("/artists/{id}/albums?include_groups=album,single,compilation,appears_on&limit=10&offset={offset}")
+        };
+        let Ok(first) = self.get(&url(0)).await else { return Vec::new() };
+        let total = first.get("total").and_then(|t| t.as_u64()).unwrap_or(0).min(MAX);
+        let mut out = model::page::<Album>(&first, None).items;
+        let rest = futures_util::future::join_all((10..total).step_by(10).map(|o| {
+            let u = url(o);
+            async move { self.get(&u).await }
+        }))
+        .await;
+        for v in rest.into_iter().flatten() {
+            out.extend(model::page::<Album>(&v, None).items);
+        }
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|a| seen.insert(a.id.clone()));
+        out
+    }
+
+    /// Every song the artist is credited on, from all their releases: newest release first,
+    /// each song once.
+    pub(crate) async fn artist_songs(&self, id: &str) -> Result<()> {
+        let key = format!("artist-songs:{id}");
+        if let Some(t) = config::load_json::<Vec<Track>>(&key) {
+            self.emit(Ev::ArtistSongs(id.to_owned(), t));
+            if config::json_age(&key).is_some_and(|d| d < Duration::from_secs(24 * 3600)) {
+                return Ok(());
+            }
+        }
+        let mut releases = match config::load_json::<ArtistPage>(&format!("artist:{id}")) {
+            Some(p) if !p.albums.is_empty() => p.albums,
+            _ => self.discography(id).await,
+        };
+        releases.sort_by(|a, b| b.release_date.cmp(&a.release_date));
+        let ids: Vec<String> = releases.iter().map(|a| a.id.clone()).collect();
+        let pages = futures_util::future::join_all(ids.chunks(20).map(|c| {
+            let u = format!("/albums?ids={}", c.join(","));
+            async move { self.get(&u).await }
+        }))
+        .await;
+        let mut full: HashMap<String, Value> = HashMap::new();
+        for v in pages.into_iter().flatten() {
+            for al in v.get("albums").and_then(|a| a.as_array()).into_iter().flatten() {
+                if let Some(i) = al.get("id").and_then(|i| i.as_str()) {
+                    full.insert(i.to_owned(), al.clone());
+                }
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut songs = Vec::new();
+        for rel in &releases {
+            let Some(v) = full.get(&rel.id) else { continue };
+            let items = v.get("tracks").map(|t| model::page::<Track>(t, None).items).unwrap_or_default();
+            for mut t in items {
+                if !t.artists.iter().any(|a| a.id == id) {
+                    continue;
+                }
+                // One copy of each song: the newest release's (deluxe and single versions repeat).
+                if !seen.insert(t.name.to_lowercase()) {
+                    continue;
+                }
+                t.album = Some(rel.clone());
+                songs.push(t);
+            }
+        }
+        log::info!("artist songs: {} from {} releases", songs.len(), releases.len());
+        config::save_json(&key, &songs);
+        self.emit(Ev::ArtistSongs(id.to_owned(), songs));
         Ok(())
     }
 

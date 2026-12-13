@@ -61,6 +61,8 @@ pub enum Cmd {
     Playlist(String, Option<String>),
     Album(String),
     Artist(String),
+    /// Every song on an artist's releases.
+    ArtistSongs(String),
     Search(String),
     /// Play `tracks[index]`; `key` names the context ("playlist:ID", "album:ID", "liked", ...).
     Play {
@@ -282,6 +284,7 @@ pub enum Ev {
         complete: bool,
     },
     Artist(ArtistPage),
+    ArtistSongs(String, Vec<Track>),
     Search(SearchResults),
     Playback(Playback),
     Saved(String, bool),

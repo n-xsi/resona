@@ -363,6 +363,29 @@ impl App {
         ui.add_space(8.0);
     }
 
+    /// Like `shelf`, but wrapping onto as many rows as the items need.
+    pub(crate) fn card_grid<T>(
+        &mut self,
+        ui: &mut Ui,
+        items: &[T],
+        mut f: impl FnMut(&mut Self, &mut Ui, Rect, usize, &T),
+    ) {
+        let (n, cw, gap) = Self::shelf_layout(ui);
+        let ch = cw + 52.0;
+        for (row, chunk) in items.chunks(n).enumerate() {
+            let origin = ui.cursor().min;
+            let r = Rect::from_min_size(origin, vec2(ui.available_width(), ch));
+            if ui.is_rect_visible(r) {
+                for (i, it) in chunk.iter().enumerate() {
+                    let rect = Rect::from_min_size(origin + vec2(i as f32 * (cw + gap), 0.0), vec2(cw, ch));
+                    f(self, ui, rect, row * n + i, it);
+                }
+            }
+            ui.allocate_space(vec2(ui.available_width(), ch));
+            ui.add_space(16.0);
+        }
+    }
+
     pub(crate) fn track_cards(&mut self, ui: &mut Ui, key: &str, tracks: &[Track]) {
         let all = tracks.to_vec();
         let cur = self.cur_uri();

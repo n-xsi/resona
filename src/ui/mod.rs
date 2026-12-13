@@ -143,6 +143,10 @@ pub struct App {
     home: Option<Home>,
     colls: HashMap<String, Collection>,
     artists: HashMap<String, ArtistPage>,
+    artist_view: ArtistView,
+    /// Every song per artist id, for the artist page's "All songs".
+    artist_songs: HashMap<String, Vec<Track>>,
+    artist_songs_requested: std::collections::HashSet<String>,
     search_q: String,
     search_sent: String,
     search_edit: Option<Instant>,
@@ -229,6 +233,9 @@ impl App {
             home: None,
             colls: HashMap::new(),
             artists: HashMap::new(),
+            artist_view: ArtistView::default(),
+            artist_songs: HashMap::new(),
+            artist_songs_requested: Default::default(),
             search_q: String::new(),
             search_sent: String::new(),
             search_edit: None,
@@ -337,6 +344,9 @@ impl App {
                         self.pending_play = None;
                         self.play_key(&key);
                     }
+                }
+                Ev::ArtistSongs(id, songs) => {
+                    self.artist_songs.insert(id, songs);
                 }
                 Ev::Search(r) => {
                     if r.query == self.search_sent {

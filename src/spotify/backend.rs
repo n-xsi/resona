@@ -39,6 +39,8 @@ pub(crate) struct Backend {
     pub(crate) stale_queue: usize,
     /// When set, re-send the lineup at this time (Spotify drifted off it).
     pub(crate) fix_at: Option<Instant>,
+    /// Our next track, put in Spotify's queue so it follows the current one without a gap.
+    pub(crate) handoff: Option<String>,
     /// The current track isn't part of the lineup (autoplay or another app).
     pub(crate) foreign_now: bool,
     /// Volume reports are ignored while the queue is flushed with the volume down.
@@ -60,6 +62,9 @@ pub(crate) struct Backend {
     /// Soloist reported it has nothing playing (the last song ended).
     pub(crate) idle: bool,
 }
+
+/// How long before a song ends our next one is put in Spotify's queue.
+const HANDOFF_MS: u64 = 10_000;
 
 impl Backend {
     pub(crate) fn new(ctx: egui::Context, tx: std::sync::mpsc::Sender<Ev>) -> Self {
@@ -103,6 +108,7 @@ impl Backend {
             autoplay: Vec::new(),
             stale_queue: 0,
             fix_at: None,
+            handoff: None,
             foreign_now: false,
             flushing: false,
             quitting: false,
@@ -495,6 +501,9 @@ impl Backend {
             }
         }));
         if !same {
+            if self.handoff.take().is_some_and(|u| u != t.uri) {
+                log::info!("handed-off track was skipped");
+            }
             let change = self.lineup.on_track(&t.uri);
             self.top_up_radio();
             self.foreign_now = change == Change::Foreign;
@@ -801,6 +810,7 @@ impl Backend {
             self.pb.playing = false;
             return self.emit_pb();
         }
+        self.handoff = None;
         let restore = self.flush_stale_queue().await;
         // Spotify gets the list up to the next local file; that one is started from here.
         let uris: Vec<String> = self.lineup.uris_from(&cur).into_iter().take_while(|u| !local::is_local(u)).collect();
@@ -868,9 +878,11 @@ impl Backend {
             return far;
         }
         let Some(dur) = self.pb.track.as_ref().map(|t| t.duration_ms).filter(|d| *d > 0) else { return far };
-        // Switch to our next track just before Spotify would play its stale one.
         let left = dur.saturating_sub(self.pb.position_now());
-        Instant::now() + Duration::from_millis(left.saturating_sub(250))
+        // Hand our next track to Spotify's queue a little before the end; if that can't be done
+        // (or it went stale), switch over just before Spotify would play its own next.
+        let before = if self.handoff_target().is_some() && self.handoff.is_none() { HANDOFF_MS } else { 700 };
+        Instant::now() + Duration::from_millis(left.saturating_sub(before))
     }
 
     pub(crate) async fn on_wake(&mut self) {
@@ -886,7 +898,23 @@ impl Backend {
             return;
         }
         let Some(dur) = self.pb.track.as_ref().map(|t| t.duration_ms) else { return };
-        if self.pb.playing && self.lineup.needs_sync() && dur.saturating_sub(self.pb.position_now()) <= 400 {
+        if !self.pb.playing || !self.lineup.needs_sync() {
+            return;
+        }
+        let left = dur.saturating_sub(self.pb.position_now());
+        if self.handoff.is_none() && left <= HANDOFF_MS + 500 {
+            if let Some(uri) = self.handoff_target() {
+                log::info!("handing {uri} to Spotify's queue");
+                self.engine.command("add_to_queue", json!({ "uri": uri }));
+                self.handoff = Some(uri);
+                return;
+            }
+        }
+        // A handoff that still matches the lineup will play by itself.
+        if self.handoff.is_some() && self.handoff == self.handoff_target() {
+            return;
+        }
+        if left <= 900 {
             match self.lineup.advance() {
                 Some(t) => {
                     log::info!("queue changed: continuing with \"{}\"", t.name);
@@ -900,6 +928,15 @@ impl Backend {
                 }
             }
         }
+    }
+
+    /// The track to hand to Spotify's queue before the current one ends: our next one, unless
+    /// it's a local file (those are played by Resona itself).
+    pub(crate) fn handoff_target(&self) -> Option<String> {
+        if !self.lineup.managed || self.pb.repeat == Repeat::One {
+            return None;
+        }
+        self.lineup.upcoming().next().map(|t| t.uri.clone()).filter(|u| !local::is_local(u))
     }
 
     pub(crate) async fn handle(&mut self, c: Cmd) {
@@ -941,6 +978,7 @@ impl Backend {
             Cmd::Playlist(id, snap) => self.spawn(move |a| async move { a.playlist(&id, snap).await }),
             Cmd::Album(id) => self.spawn(move |a| async move { a.album(&id).await }),
             Cmd::Artist(id) => self.spawn(move |a| async move { a.artist(&id).await }),
+            Cmd::ArtistSongs(id) => self.spawn(move |a| async move { a.artist_songs(&id).await }),
             Cmd::Search(q) => self.spawn(move |a| async move { a.search(&q).await }),
             Cmd::Lyrics(t) => self.spawn_quiet(move |a| async move { a.lyrics(t).await }),
             Cmd::LocalScan(dirs) => {

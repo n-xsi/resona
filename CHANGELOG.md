@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fixed a split second of a different song playing when a song ended. When what's coming up has
+  changed (songs added to the queue, radio picks), Resona now hands the next song to Spotify's
+  player shortly before the end, instead of switching over at the last moment.
+- Redesigned artist pages: a header with the artist's photo, tinted with its colour, and their
+  numbers (genres, albums and singles, years active, how many you've liked); tabs for an
+  overview, **all songs** (every song on their releases, with a filter and sorting) and the
+  full discography (albums, singles & EPs, compilations, appearances).
 - A calmer home page: a greeting, one grid of shortcuts, then plain shelves. The rotating banner
   and the boxed panels are gone, and songs you have on repeat get their own shelf.
 
