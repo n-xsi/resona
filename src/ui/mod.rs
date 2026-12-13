@@ -3,6 +3,7 @@
 
 mod bidi;
 mod header;
+mod keybinds;
 mod now_playing;
 mod onboarding;
 mod pages;
@@ -16,6 +17,7 @@ mod updates;
 mod widgets;
 
 use header::*;
+use keybinds::{Action, Binding, Keybinds};
 use now_playing::*;
 use onboarding::*;
 use pages::*;
@@ -132,6 +134,10 @@ pub struct App {
     /// Answer from the open "add folder" dialog.
     folder_pick: Option<Receiver<Option<std::path::PathBuf>>>,
     updater: crate::update::Updater,
+    keybinds: Keybinds,
+    /// The shortcut being recorded in Settings.
+    recording: Option<Action>,
+    settings_tab: SettingsTab,
     /// When to look for a new version next (unless updates are off).
     next_update_check: Instant,
     home: Option<Home>,
@@ -221,6 +227,9 @@ impl App {
             local_q: String::new(),
             folder_pick: None,
             updater: crate::update::Updater::new(cc.egui_ctx.clone()),
+            keybinds: if std::env::var("RESONA_PREVIEW").is_ok() { Keybinds::default() } else { Keybinds::load() },
+            recording: None,
+            settings_tab: SettingsTab::default(),
             next_update_check: Instant::now() + Duration::from_secs(8),
             home: None,
             colls: HashMap::new(),
@@ -490,43 +499,94 @@ impl App {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        // While a shortcut is being recorded in Settings, keys go there instead.
+        if self.recording.is_some() {
+            if self.route != Route::Settings {
+                self.recording = None;
+            }
+            return;
+        }
         let typing = ctx.memory(|m| m.focused().is_some());
-        ctx.input(|i| {
-            if !typing && i.key_pressed(Key::Space) {
-                self.acts.push(Act::Cmd(Cmd::TogglePause));
+        let (actions, mouse_back, mouse_fwd, esc) = ctx.input(|i| {
+            (
+                self.keybinds.pressed(i, typing),
+                i.pointer.button_pressed(egui::PointerButton::Extra1),
+                i.pointer.button_pressed(egui::PointerButton::Extra2),
+                i.key_pressed(Key::Escape),
+            )
+        });
+        if mouse_back {
+            self.acts.push(Act::Back);
+        }
+        if mouse_fwd {
+            self.acts.push(Act::Forward);
+        }
+        if self.immersive && esc {
+            self.acts.push(Act::Immersive(false));
+        }
+        for a in actions {
+            self.run_action(a);
+        }
+    }
+
+    fn run_action(&mut self, a: Action) {
+        let cmd = |s: &mut Self, c: Cmd| s.acts.push(Act::Cmd(c));
+        match a {
+            Action::PlayPause => cmd(self, Cmd::TogglePause),
+            Action::Next => cmd(self, Cmd::Next),
+            Action::Previous => cmd(self, Cmd::Prev),
+            Action::SeekForward | Action::SeekBack => {
+                let Some(dur) = self.pb.track.as_ref().map(|t| t.duration_ms) else { return };
+                let now = self.pb.position_now();
+                let to = if a == Action::SeekForward {
+                    (now + 10_000).min(dur.saturating_sub(500))
+                } else {
+                    now.saturating_sub(10_000)
+                };
+                cmd(self, Cmd::Seek(to));
             }
-            if i.modifiers.ctrl && i.key_pressed(Key::ArrowRight) {
-                self.acts.push(Act::Cmd(Cmd::Next));
+            Action::VolumeUp => cmd(self, Cmd::Volume((self.pb.volume + 0.05).min(1.0))),
+            Action::VolumeDown => cmd(self, Cmd::Volume((self.pb.volume - 0.05).max(0.0))),
+            Action::Mute => {
+                if self.pb.volume > 0.001 {
+                    self.vol_before_mute = self.pb.volume;
+                    cmd(self, Cmd::Volume(0.0));
+                } else {
+                    cmd(self, Cmd::Volume(self.vol_before_mute.max(0.05)));
+                }
             }
-            if i.modifiers.ctrl && i.key_pressed(Key::ArrowLeft) {
-                self.acts.push(Act::Cmd(Cmd::Prev));
+            Action::Shuffle => cmd(self, Cmd::Shuffle(!self.pb.shuffle)),
+            Action::Repeat => {
+                let next = match self.pb.repeat {
+                    Repeat::Off => Repeat::All,
+                    Repeat::All => Repeat::One,
+                    Repeat::One => Repeat::Off,
+                };
+                cmd(self, Cmd::Repeat(next));
             }
-            if i.modifiers.ctrl && i.key_pressed(Key::B) {
-                self.side.collapsed = !self.side.collapsed;
-                self.side.save();
+            Action::Like => {
+                if let Some(id) = self.pb.track.as_ref().map(|t| t.id.clone()).filter(|id| !id.is_empty()) {
+                    let saved = self.saved.get(&id).copied().unwrap_or(false);
+                    cmd(self, Cmd::SetSaved(id, !saved));
+                }
             }
-            if (i.modifiers.alt && i.key_pressed(Key::ArrowLeft))
-                || i.pointer.button_pressed(egui::PointerButton::Extra1)
-            {
-                self.acts.push(Act::Back);
-            }
-            if (i.modifiers.alt && i.key_pressed(Key::ArrowRight))
-                || i.pointer.button_pressed(egui::PointerButton::Extra2)
-            {
-                self.acts.push(Act::Forward);
-            }
-            if i.modifiers.ctrl && i.key_pressed(Key::K) {
+            Action::Search => {
+                self.search_focus = true;
                 self.acts.push(Act::Go(Route::Search));
             }
-            if i.key_pressed(Key::F11) {
-                self.acts.push(Act::Fullscreen(!self.fullscreen));
+            Action::Back => self.acts.push(Act::Back),
+            Action::Forward => self.acts.push(Act::Forward),
+            Action::ToggleSidebar => {
+                let on = !self.side.collapsed;
+                self.set_collapsed(on);
             }
-            if self.immersive && i.key_pressed(Key::Escape) {
-                self.acts.push(Act::Immersive(false));
+            Action::ToggleQueue => self.show_queue = !self.show_queue,
+            Action::Lyrics => {
+                self.acts.push(if self.route == Route::Lyrics { Act::Back } else { Act::Go(Route::Lyrics) })
             }
-        });
-        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(Key::K)) {
-            self.search_focus = true;
+            Action::NowPlaying => self.acts.push(Act::Immersive(!self.immersive)),
+            Action::Fullscreen => self.acts.push(Act::Fullscreen(!self.fullscreen)),
+            Action::Settings => self.acts.push(Act::Go(Route::Settings)),
         }
     }
 

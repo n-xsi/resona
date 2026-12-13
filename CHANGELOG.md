@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Fixed playback stopping after a song played on its own (from Home or Search). Resona no longer
+  relies on Spotify's autoplay, which is off or never starts for some accounts: it lines up its
+  own radio of similar songs (the artist, their genres and your favourites), using Spotify's
+  autoplay picks when there are any. It can be turned off in Settings → Playback.
+- Redesigned Settings: tabs (Account, Playback, Shortcuts, Updates, Storage, About) with grouped
+  cards.
+- Custom keyboard shortcuts, with new actions: skip 10 seconds, volume, mute, shuffle, repeat,
+  like, up next, lyrics, full-screen player and settings. Holding Space no longer toggles
+  play/pause over and over.
+- Settings → About links to the source code and to reporting a problem, and opens the log folder.
+
 ## 0.2.0
 
 - Resona now updates itself from GitHub Releases: it checks at start and every few hours,

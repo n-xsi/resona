@@ -127,6 +127,17 @@ impl App {
         self.set_local(local);
         self.local_requested = true;
         self.side.local_dirs = Some(vec!["C:\\Users\\you\\Music".into(), "D:\\Recordings".into()]);
+        // RESONA_PREVIEW_TAB picks the settings tab (account, playback, shortcuts, ...).
+        if let Ok(t) = std::env::var("RESONA_PREVIEW_TAB") {
+            self.settings_tab = match t.as_str() {
+                "playback" => SettingsTab::Playback,
+                "shortcuts" => SettingsTab::Shortcuts,
+                "updates" => SettingsTab::Updates,
+                "storage" => SettingsTab::Storage,
+                "about" => SettingsTab::About,
+                _ => SettingsTab::Account,
+            };
+        }
         // RESONA_PREVIEW_UPDATE=ready|downloading shows the update states.
         match std::env::var("RESONA_PREVIEW_UPDATE").as_deref() {
             Ok("ready") => self.updater.preview(crate::update::State::Ready("0.2.0".into())),

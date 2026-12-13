@@ -36,7 +36,8 @@ Spotify app doesn't need to be running.
 - **Local files**: add folders of MP3, FLAC, M4A/AAC, OGG or WAV files and play them in the same
   queue as Spotify tracks. Tags and embedded cover art are read automatically.
 - **A real queue**: add to queue, play next, shuffle, repeat, and an up-next list that always
-  shows what will actually play.
+  shows what will actually play. A song played on its own is followed by a radio of similar
+  songs.
 - **Small and quick**: a single executable, GPU-drawn UI, cover art and library data cached on
   disk so it opens instantly.
 - **Updates itself**: new versions are downloaded from this repository's releases, checked
@@ -90,15 +91,32 @@ That's it. From now on Resona starts the player by itself and keeps it up to dat
 
 ## Keyboard shortcuts
 
+Every shortcut can be changed in **Settings → Shortcuts**: click one and press the new keys. These
+are the defaults:
+
 | Keys | Action |
 |---|---|
 | <kbd>Space</kbd> | Play / pause |
 | <kbd>Ctrl</kbd>+<kbd>→</kbd> / <kbd>Ctrl</kbd>+<kbd>←</kbd> | Next / previous track |
+| <kbd>Shift</kbd>+<kbd>→</kbd> / <kbd>Shift</kbd>+<kbd>←</kbd> | Skip forward / back 10 seconds |
+| <kbd>Ctrl</kbd>+<kbd>↑</kbd> / <kbd>Ctrl</kbd>+<kbd>↓</kbd> | Volume up / down |
+| <kbd>M</kbd> | Mute / unmute |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>R</kbd> | Shuffle / repeat |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | Like the current song |
 | <kbd>Ctrl</kbd>+<kbd>K</kbd> | Search |
-| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Collapse or expand the sidebar |
 | <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> | Back / forward (mouse side buttons work too) |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Collapse or expand the sidebar |
+| <kbd>Ctrl</kbd>+<kbd>J</kbd> | Show or hide up next |
+| <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Lyrics |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Full-screen player (<kbd>Esc</kbd> leaves it) |
 | <kbd>F11</kbd> | Full screen |
-| <kbd>Esc</kbd> | Leave the full-screen player |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
+
+## Audio quality
+
+Spotify decides the streaming quality, and Resona has no setting for it: Spotify's player
+(Soloist) streams lossless, up to 24-bit/44.1 kHz, for Premium accounts. Local FLAC, ALAC and WAV
+files play in full quality.
 
 ## Where your data lives
 

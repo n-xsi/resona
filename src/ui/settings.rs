@@ -1,56 +1,158 @@
-//! The settings page and the player status texts it shows.
+//! The settings page: tabs of grouped settings, including the shortcut editor, and the
+//! player status texts shown elsewhere.
 
 use crate::ui::*;
+
+/// The settings page's tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum SettingsTab {
+    #[default]
+    Account,
+    Playback,
+    Shortcuts,
+    Updates,
+    Storage,
+    About,
+}
+
+impl SettingsTab {
+    const ALL: [SettingsTab; 6] = [
+        SettingsTab::Account,
+        SettingsTab::Playback,
+        SettingsTab::Shortcuts,
+        SettingsTab::Updates,
+        SettingsTab::Storage,
+        SettingsTab::About,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            SettingsTab::Account => "Account",
+            SettingsTab::Playback => "Playback",
+            SettingsTab::Shortcuts => "Shortcuts",
+            SettingsTab::Updates => "Updates",
+            SettingsTab::Storage => "Storage",
+            SettingsTab::About => "About",
+        }
+    }
+}
+
+const REPO_URL: &str = "https://github.com/n-xsi/resona";
 
 impl App {
     pub(crate) fn page_settings(&mut self, ui: &mut Ui) {
         ui.add_space(8.0);
         ui.label(egui::RichText::new("Settings").font(heavy(30.0)));
-        ui.add_space(12.0);
-        let mut s = self.settings.clone();
+        ui.add_space(16.0);
         let w = ui.available_width().min(860.0);
         ui.set_max_width(w);
+        self.settings_tabs(ui);
+        ui.add_space(20.0);
+        if self.settings_tab != SettingsTab::Shortcuts {
+            self.recording = None;
+        }
 
-        // Account
-        section(ui, "Account");
+        let mut s = self.settings.clone();
+        match self.settings_tab {
+            SettingsTab::Account => self.account_settings(ui),
+            SettingsTab::Playback => self.playback_settings(ui, &mut s),
+            SettingsTab::Shortcuts => self.shortcut_settings(ui),
+            SettingsTab::Updates => card(ui, "", |ui| self.update_settings(ui, &mut s)),
+            SettingsTab::Storage => self.storage_settings(ui, &mut s),
+            SettingsTab::About => self.about(ui),
+        }
+        ui.add_space(24.0);
+        if s != self.settings {
+            self.settings = s.clone();
+            self.be.send(Cmd::ApplySettings(s));
+        }
+    }
+
+    fn settings_tabs(&mut self, ui: &mut Ui) {
+        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
+        let mut x = bar.left();
+        for t in SettingsTab::ALL {
+            let on = self.settings_tab == t;
+            let g = ui.painter().layout_no_wrap(t.label().into(), semi(13.0), TEXT);
+            let r = Rect::from_min_size(pos2(x, bar.top() + 1.0), vec2(g.size().x + 28.0, 32.0));
+            let resp = ui
+                .interact(r, Id::unique(("settings-tab", t.label())), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand);
+            let fill = if on {
+                ACCENT
+            } else if resp.hovered() {
+                HOVER
+            } else {
+                RAISED
+            };
+            ui.painter().rect_filled(r, 16, fill);
+            ui.painter().galley(r.center() - g.size() / 2.0, g, TEXT);
+            if resp.clicked() {
+                self.settings_tab = t;
+            }
+            x = r.right() + 8.0;
+        }
+    }
+
+    fn account_settings(&mut self, ui: &mut Ui) {
         let me = self.me.clone().unwrap_or_default();
-        let plan = if me.product.is_empty() { String::new() } else { format!("Spotify {}", capitalize(&me.product)) };
-        setting_row(ui, &format!("Signed in as {}", me.display_name), &plan, |ui| {
-            if pill(ui, "Log out", vec2(96.0, 34.0), true, false).clicked() {
-                self.be.send(Cmd::Logout);
-            }
-        });
-
-        // Developer app
-        section(ui, "Spotify developer app");
-        setting_row(
-            ui,
-            "Client ID",
-            "Used for library, search and home. Changing it asks you to sign in to the new app.",
-            |ui| {
-                let ok = config::valid_client_id(self.client_id_input.trim())
-                    && self.client_id_input.trim() != self.settings.client_id;
-                if pill(ui, "Save", vec2(72.0, 34.0), ok, true).clicked() {
-                    self.be.send(Cmd::SaveClientId(self.client_id_input.trim().to_owned()));
+        card(ui, "Spotify account", |ui| {
+            let plan =
+                if me.product.is_empty() { String::new() } else { format!("Spotify {}", capitalize(&me.product)) };
+            let name = if me.display_name.is_empty() { "Signed in".to_owned() } else { me.display_name.clone() };
+            setting_row(ui, &name, &plan, |ui| {
+                if pill(ui, "Log out", vec2(96.0, 34.0), true, false).clicked() {
+                    self.be.send(Cmd::Logout);
                 }
-                plain_field(ui, &mut self.client_id_input, "Client ID", 290.0);
-            },
-        );
-        setting_row(ui, "Redirect URI", REDIRECT_URI, |ui| {
-            if pill(ui, "Copy", vec2(72.0, 34.0), true, false).clicked() {
-                ui.ctx().copy_text(REDIRECT_URI.to_owned());
-            }
-            if pill(ui, "Dashboard", vec2(104.0, 34.0), true, false).clicked() {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(config::DASHBOARD_URL));
-            }
+            });
         });
+        card(ui, "Spotify developer app", |ui| {
+            setting_row(
+                ui,
+                "Client ID",
+                "Used for your library, search and home. Changing it asks you to sign in to the new app.",
+                |ui| {
+                    let ok = config::valid_client_id(self.client_id_input.trim())
+                        && self.client_id_input.trim() != self.settings.client_id;
+                    if pill(ui, "Save", vec2(72.0, 34.0), ok, true).clicked() {
+                        self.be.send(Cmd::SaveClientId(self.client_id_input.trim().to_owned()));
+                    }
+                    plain_field(ui, &mut self.client_id_input, "Client ID", 290.0);
+                },
+            );
+            setting_row(ui, "Redirect URI", REDIRECT_URI, |ui| {
+                if pill(ui, "Copy", vec2(72.0, 34.0), true, false).clicked() {
+                    ui.ctx().copy_text(REDIRECT_URI.to_owned());
+                }
+                if pill(ui, "Dashboard", vec2(104.0, 34.0), true, false).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(config::DASHBOARD_URL));
+                }
+            });
+        });
+    }
 
-        // Player
-        section(ui, "Player");
-        self.player_settings(ui);
+    fn playback_settings(&mut self, ui: &mut Ui, s: &mut config::Settings) {
+        card(ui, "Player", |ui| self.player_settings(ui));
+        card(ui, "Listening", |ui| {
+            setting_row(
+                ui,
+                "Radio",
+                "After a song you play on its own (from Home or Search), keep playing similar songs.",
+                |ui| {
+                    toggle(ui, &mut s.radio, "radio");
+                },
+            );
+            setting_row(
+                ui,
+                "Audio quality",
+                "Spotify sets the streaming quality; with Premium it streams lossless, up to 24-bit/44.1 kHz. \
+                 Local FLAC, ALAC and WAV files always play in full quality.",
+                |_| {},
+            );
+        });
+    }
 
-        // Storage
-        section(ui, "Storage");
+    fn storage_settings(&mut self, ui: &mut Ui, s: &mut config::Settings) {
         let sizes = self
             .cache_sizes
             .map(|c| {
@@ -62,58 +164,152 @@ impl App {
                 )
             })
             .unwrap_or_else(|| "Measuring…".into());
-        setting_row(ui, "Cache", &sizes, |ui| {
-            if pill(ui, "Clear cache", vec2(116.0, 34.0), true, false).clicked() {
-                self.be.send(Cmd::ClearCache);
-            }
+        card(ui, "", |ui| {
+            setting_row(ui, "Cache", &sizes, |ui| {
+                if pill(ui, "Clear cache", vec2(116.0, 34.0), true, false).clicked() {
+                    self.be.send(Cmd::ClearCache);
+                }
+            });
+            setting_row(
+                ui,
+                "Audio cache limit",
+                "Songs you've played are kept so replays start instantly and use less data.",
+                |ui| {
+                    egui::ComboBox::from_id_salt("cachelimit")
+                        .width(110.0)
+                        .selected_text(format!("{} GB", s.audio_cache_gb))
+                        .show_ui(ui, |ui| {
+                            for g in [1, 2, 5, 10, 20] {
+                                ui.selectable_value(&mut s.audio_cache_gb, g, format!("{g} GB"));
+                            }
+                        });
+                },
+            );
         });
-        setting_row(
-            ui,
-            "Audio cache limit",
-            "Songs you've played are kept so replays start instantly and use less data.",
-            |ui| {
-                egui::ComboBox::from_id_salt("cachelimit")
-                    .width(110.0)
-                    .selected_text(format!("{} GB", s.audio_cache_gb))
-                    .show_ui(ui, |ui| {
-                        for g in [1, 2, 5, 10, 20] {
-                            ui.selectable_value(&mut s.audio_cache_gb, g, format!("{g} GB"));
-                        }
-                    });
-            },
-        );
+    }
 
-        // Shortcuts
-        section(ui, "Keyboard shortcuts");
-        for (k, d) in [
-            ("Space", "Play / pause"),
-            ("Ctrl + →  /  Ctrl + ←", "Next / previous track"),
-            ("Alt + ←  /  Alt + →", "Back / forward (mouse side buttons too)"),
-            ("Ctrl + K", "Search"),
-            ("Double-click a song", "Play it; right-click for more"),
-        ] {
-            setting_row(ui, k, "", |ui| {
-                ui.label(egui::RichText::new(d).color(DIM));
+    fn about(&mut self, ui: &mut Ui) {
+        card(ui, "", |ui| {
+            let soloist = if self.engine.version.is_empty() {
+                "Audio by Spotify Soloist".to_owned()
+            } else {
+                format!("Audio by Spotify Soloist {}", self.engine.version)
+            };
+            setting_row(ui, &format!("Resona {}", crate::update::VERSION), &soloist, |ui| {
+                if pill(ui, "Source code", vec2(112.0, 34.0), true, false).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(REPO_URL));
+                }
+            });
+            setting_row(ui, "Found a problem?", "Report it on GitHub; the log helps a lot.", |ui| {
+                if pill(ui, "Report", vec2(84.0, 34.0), true, false).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(format!("{REPO_URL}/issues/new")));
+                }
+                if pill(ui, "Open log folder", vec2(132.0, 34.0), true, false).clicked() {
+                    let _ = std::process::Command::new("explorer").arg(config::cache_root()).spawn();
+                }
+            });
+            setting_row(ui, "License", "MIT. Resona is not affiliated with or endorsed by Spotify.", |_| {});
+        });
+    }
+
+    /// Shortcut editor: click a key to record a new one.
+    fn shortcut_settings(&mut self, ui: &mut Ui) {
+        self.record_shortcut(ui);
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("Click a shortcut, then press the new keys. Esc cancels, Backspace removes it.")
+                    .font(body(13.0))
+                    .color(DIM),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let any = !self.keybinds.all_default();
+                if pill(ui, "Reset all", vec2(96.0, 32.0), any, false).clicked() {
+                    self.keybinds = Keybinds::default();
+                    self.keybinds.save();
+                    self.recording = None;
+                }
+            });
+        });
+        ui.add_space(14.0);
+        for group in ["Playback", "Volume", "Navigation"] {
+            card(ui, group, |ui| {
+                for a in Action::ALL.into_iter().filter(|a| a.group() == group) {
+                    setting_row(ui, a.label(), "", |ui| self.shortcut_control(ui, a));
+                }
             });
         }
+        card(ui, "Always on", |ui| {
+            for (k, d) in [
+                ("Esc", "Leave the full-screen player"),
+                ("Mouse side buttons", "Go back / forward"),
+                ("Double-click a song", "Play it; right-click for more"),
+            ] {
+                setting_row(ui, d, "", |ui| {
+                    key_chip(ui, k, false, false, Id::unique(("fixed-key", k)));
+                });
+            }
+        });
+    }
 
-        section(ui, "Updates");
-        self.update_settings(ui, &mut s);
-
-        section(ui, "About");
-        ui.label(
-            egui::RichText::new(format!(
-                "Resona {} · audio by Spotify Soloist{}",
-                env!("CARGO_PKG_VERSION"),
-                if self.engine.version.is_empty() { String::new() } else { format!(" {}", self.engine.version) }
-            ))
-            .color(DIMMER),
-        );
-
-        if s != self.settings {
-            self.settings = s.clone();
-            self.be.send(Cmd::ApplySettings(s));
+    fn shortcut_control(&mut self, ui: &mut Ui, a: Action) {
+        if !self.keybinds.is_default(a) {
+            let r = ui
+                .add(egui::Button::new(egui::RichText::new("Reset").font(body(12.5)).color(DIM)).frame(false))
+                .on_hover_cursor(CursorIcon::PointingHand);
+            if r.clicked() {
+                if let Some(other) = self.keybinds.reset(a) {
+                    self.toasts.push((format!("Removed from \"{}\"", other.label()), Instant::now()));
+                }
+                self.keybinds.save();
+            }
+            ui.add_space(6.0);
         }
+        let recording = self.recording == Some(a);
+        let text = match (recording, self.keybinds.get(a)) {
+            (true, _) => "Press keys…".to_owned(),
+            (false, Some(b)) => b.text(),
+            (false, None) => "Not set".to_owned(),
+        };
+        let unset = !recording && self.keybinds.get(a).is_none();
+        if key_chip(ui, &text, recording, unset, Id::unique(("key", a.label()))).clicked() {
+            self.recording = if recording { None } else { Some(a) };
+        }
+    }
+
+    /// While recording, the next key press (with its modifiers) becomes the shortcut.
+    fn record_shortcut(&mut self, ui: &mut Ui) {
+        let Some(a) = self.recording else { return };
+        let pressed = ui.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } => Some((*key, *modifiers)),
+                _ => None,
+            })
+        });
+        let Some((key, mods)) = pressed else { return };
+        // Keep the key from also acting on the page (Space pressing a button, Esc, ...).
+        ui.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_))));
+        self.recording = None;
+        let none = !mods.ctrl && !mods.alt && !mods.shift && !mods.command;
+        match key {
+            Key::Escape if none => return,
+            Key::Backspace | Key::Delete if none => {
+                self.keybinds.set(a, None);
+            }
+            _ => {
+                if let Some(other) = self.keybinds.set(a, Some(Binding::from_event(key, mods))) {
+                    self.toasts.push((
+                        format!(
+                            "{} was used for \"{}\"; it's now \"{}\"",
+                            Binding::from_event(key, mods).text(),
+                            other.label(),
+                            a.label()
+                        ),
+                        Instant::now(),
+                    ));
+                }
+            }
+        }
+        self.keybinds.save();
     }
 
     pub(crate) fn player_settings(&mut self, ui: &mut Ui) {
@@ -142,7 +338,7 @@ impl App {
             if has_key {
                 "Saved. Soloist keeps it on this PC; Resona never stores or sends it anywhere."
             } else {
-                "Spotify's player needs a key from your developer account (Premium). Create one, paste it here."
+                "Spotify's player needs a key from your developer account (Premium)."
             },
             |ui| {
                 let ok = self.key_input.trim().len() >= 16;
@@ -154,7 +350,7 @@ impl App {
                     egui::TextEdit::singleline(&mut self.key_input)
                         .password(true)
                         .hint_text(if has_key { "Replace key" } else { "Paste key" })
-                        .desired_width(220.0)
+                        .desired_width(200.0)
                         .margin(Margin::symmetric(10, 8)),
                 );
                 if pill(ui, "Get key", vec2(88.0, 34.0), true, false).clicked() {
@@ -235,31 +431,83 @@ pub(crate) fn idle_message(s: &EngineState) -> &'static str {
     }
 }
 
-pub(crate) fn section(ui: &mut Ui, title: &str) {
-    ui.add_space(18.0);
-    ui.label(egui::RichText::new(title).font(semi(17.0)));
-    ui.add_space(4.0);
+/// A rounded group of settings rows, with an optional title above it.
+pub(crate) fn card(ui: &mut Ui, title: &str, body_fn: impl FnOnce(&mut Ui)) {
+    if !title.is_empty() {
+        ui.label(egui::RichText::new(title).font(semi(14.0)).color(DIM));
+        ui.add_space(8.0);
+    }
+    Frame::new().fill(PANEL).corner_radius(R_PANEL).inner_margin(Margin::symmetric(20, 6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        body_fn(ui);
+    });
+    ui.add_space(22.0);
 }
 
+/// One setting: a title and description on the left, its control on the right. Rows after the
+/// first in a card get a dividing line.
 pub(crate) fn setting_row(ui: &mut Ui, title: &str, desc: &str, control: impl FnOnce(&mut Ui)) {
     let w = ui.available_width();
+    if ui.cursor().top() > ui.min_rect().top() + 1.0 {
+        let y = ui.cursor().top();
+        ui.painter().hline(ui.min_rect().left()..=ui.min_rect().left() + w, y, Stroke::new(1.0, LINE));
+    }
+    // The text gets what the controls leave (as wide as they were last frame).
+    let ctl_id = Id::unique(("setting-controls", title));
+    let ctl_w: f32 = ui.data(|d| d.get_temp(ctl_id)).unwrap_or(w * 0.4);
+    let text_w = (w - ctl_w - 32.0).clamp(160.0, w * 0.62);
     ui.horizontal(|ui| {
-        ui.set_min_height(52.0);
+        ui.set_min_height(58.0);
         ui.vertical(|ui| {
-            ui.set_max_width(w * 0.5);
-            ui.add_space(6.0);
+            ui.set_max_width(text_w);
+            ui.add_space(if desc.is_empty() { 18.0 } else { 10.0 });
             ui.label(egui::RichText::new(title).font(body(14.5)).color(TEXT));
             if !desc.is_empty() {
                 ui.add(egui::Label::new(egui::RichText::new(desc).font(body(12.5)).color(DIM)).wrap());
             }
+            ui.add_space(10.0);
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| control(ui));
+        let right = ui.available_width();
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            control(ui);
+            let used = right - ui.available_width();
+            ui.data_mut(|d| d.insert_temp(ctl_id, used));
+        });
     });
-    let r = ui.min_rect();
-    ui.painter().hline(r.left()..=r.left() + w, ui.cursor().top() + 2.0, Stroke::new(1.0, LINE));
-    ui.add_space(4.0);
 }
 
+/// A keyboard shortcut drawn as a key cap; `active` while recording.
+fn key_chip(ui: &mut Ui, text: &str, active: bool, unset: bool, id: Id) -> Response {
+    let g = ui.painter().layout_no_wrap(text.into(), semi(13.0), TEXT);
+    let size = vec2((g.size().x + 24.0).max(64.0), 32.0);
+    let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+    let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let (fill, stroke, fg) = if active {
+        (lerp_color(RAISED, ACCENT, 0.25), ACCENT_HOT, TEXT)
+    } else if resp.hovered() {
+        (HOVER, LINE_STRONG, TEXT)
+    } else {
+        (RAISED, LINE_STRONG, if unset { DIMMER } else { TEXT })
+    };
+    ui.painter().rect(r, 7, fill, Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
+    ui.painter().text(r.center(), Align2::CENTER_CENTER, text, semi(13.0), fg);
+    resp
+}
+
+/// An on/off switch.
+pub(crate) fn toggle(ui: &mut Ui, on: &mut bool, id: &str) -> Response {
+    let (r, _) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::hover());
+    let resp = ui.interact(r, Id::unique(("toggle", id)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    if resp.clicked() {
+        *on = !*on;
+    }
+    let t = ui.ctx().animate_bool(Id::unique(("toggle-anim", id)), *on);
+    let fill = lerp_color(if resp.hovered() { ACTIVE } else { HOVER }, ACCENT, t);
+    ui.painter().rect_filled(r, 12, fill);
+    let x = egui::lerp(r.left() + 12.0..=r.right() - 12.0, t);
+    ui.painter().circle_filled(pos2(x, r.center().y), 8.0, ON_ACCENT);
+    resp
+}
 pub(crate) fn fmt_bytes(b: u64) -> String {
     let mb = b as f64 / (1024.0 * 1024.0);
     if mb >= 1024.0 {
