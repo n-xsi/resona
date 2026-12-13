@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Resona now updates itself from GitHub Releases: it checks at start and every few hours,
   verifies the download's SHA-256 and installs it in the background, ready on the next restart.

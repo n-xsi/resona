@@ -52,7 +52,7 @@ Spotify app doesn't need to be running.
 
 ### 1. Install
 
-Download `resona-0.1.0-windows-x64.zip` from the
+Download `resona-0.2.0-windows-x64.zip` from the
 [latest release](https://github.com/n-xsi/resona/releases/latest) and extract it. Then either:
 
 - run `resona.exe` directly, or
