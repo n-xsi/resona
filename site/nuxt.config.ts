@@ -28,6 +28,6 @@ export default defineNuxtConfig({
   nitro: {
     // Plain static files, wherever it's built (Cloudflare's builder would otherwise pick its own preset).
     preset: 'static',
-    prerender: { routes: ['/', '/changelog'], crawlLinks: true },
+    prerender: { routes: ['/', '/changelog', '/arch'], crawlLinks: true, ignore: ['/arch/x86_64'] },
   },
 })

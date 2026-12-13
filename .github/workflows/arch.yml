@@ -3,7 +3,8 @@
 # there to check it. Also pushes the package to the AUR when the AUR_SSH_KEY secret is set.
 # Run by each release, or by hand (Actions > Arch Linux repository) to rebuild from any release.
 #     [resona]
-#     Server = https://github.com/n-xsi/resona/releases/download/arch
+#     Server = https://resona.nxsi.dev/arch/$arch
+# (The website redirects those paths to the arch release; see site/public/_redirects.)
 name: Arch Linux repository
 
 on:
@@ -92,10 +93,19 @@ jobs:
           pacman-key --init
           pacman-key --add packaging/arch/resona.asc
           pacman-key --lsign-key "$(gpg --show-keys --with-colons packaging/arch/resona.asc | awk -F: '/^fpr/ {print $10; exit}')"
-          printf '\n[resona]\nServer = https://github.com/%s/releases/download/arch\n' "$GITHUB_REPOSITORY" >> /etc/pacman.conf
+          # The address users add, which the website redirects to the arch release.
+          printf '\n[resona]\nServer = https://resona.nxsi.dev/arch/$arch\n' >> /etc/pacman.conf
           pacman -Sy --noconfirm resona-bin
           pacman -Qi resona-bin | head -3
           test -x /usr/bin/resona
+
+      # The website lists the repository's files; rebuild it so the list is current.
+      - name: Rebuild the website
+        env:
+          HOOK: ${{ secrets.CF_PAGES_DEPLOY_HOOK }}
+        run: |
+          if [ -n "$HOOK" ]; then curl -fsS -X POST "$HOOK" > /dev/null && echo "Website rebuild started"
+          else echo "No CF_PAGES_DEPLOY_HOOK secret; skipping"; fi
 
       - name: Publish to the AUR
         env:

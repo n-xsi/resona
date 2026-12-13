@@ -1,0 +1,5 @@
+# Resona's pacman repository: Server = https://resona.nxsi.dev/arch/$arch
+# The files live on the "arch" GitHub release; pacman follows the redirect.
+/arch/x86_64/    /arch    302
+/arch/x86_64     /arch    302
+/arch/x86_64/*   https://github.com/n-xsi/resona/releases/download/arch/:splat    302

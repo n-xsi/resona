@@ -265,7 +265,7 @@ const meta = computed(() =>
             On Windows, run the <a :href="rel?.setupUrl">setup file</a>. If SmartScreen asks, choose
             <strong>More info</strong>, then <strong>Run anyway</strong>. On Linux, unzip the
             <a :href="rel?.linuxUrl">Linux download</a> and run <code>./resona</code>; on Arch, install it from
-            <a href="https://github.com/n-xsi/resona#1-install">Resona’s pacman repository</a>. No admin rights needed on Windows.
+            <NuxtLink to="/arch">Resona’s pacman repository</NuxtLink>. No admin rights needed on Windows.
           </p>
         </li>
         <li>
