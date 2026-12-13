@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://resona.nxsi.dev">Website</a> ·
   <a href="https://github.com/n-xsi/resona/releases/latest">Download</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#building-from-source">Build from source</a>
