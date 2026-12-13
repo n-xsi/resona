@@ -1,0 +1,14 @@
+{
+  "name": "resona-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview"
+  },
+  "dependencies": {
+    "marked": "^18.4.1",
+    "nuxt": "^4.7.1"
+  }
+}
