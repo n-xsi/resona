@@ -101,81 +101,109 @@ impl App {
         a.albums.iter().filter(|al| al.album_group != "appears_on")
     }
 
-    /// A panel tinted with the photo's main colour: round portrait, name, numbers, buttons.
+    /// A panel tinted with the photo's main colour: round portrait, name and genres, buttons, and
+    /// the artist's numbers in a column on the right (inline under the name when narrow).
     fn artist_header(&mut self, ui: &mut Ui, a: &ArtistPage, key: &str) {
         let w = ui.available_width();
-        let h = if w >= 700.0 { 300.0 } else { 250.0 };
+        let pad = 34.0;
+        let d = (w * 0.24).min(188.0);
+        let (genres, numbers) = self.artist_facts(a);
+        // The numbers get their own column when there's room for it and a decent title.
+        let col_w = 130.0;
+        let left_x = pad + 6.0 + d + 34.0;
+        let side = !numbers.is_empty() && w - pad - col_w - 28.0 - left_x >= 300.0;
+        let tw = if side { w - pad - col_w - 28.0 - 20.0 - left_x } else { w - pad - left_x };
+
+        let line = if side {
+            genres.clone()
+        } else {
+            // Inline: "4 albums · 7 singles" after the genres.
+            let short: Vec<String> = numbers
+                .iter()
+                .filter(|(_, l)| l != "First release")
+                .map(|(n, l)| format!("{n} {}", l.split(' ').next().unwrap_or("").to_lowercase()))
+                .collect();
+            let mut v = genres.clone();
+            if !short.is_empty() {
+                v.push(short.join(" · "));
+            }
+            v
+        };
+        // One line when it fits, otherwise one fact per line (never cut off mid-phrase).
+        let one = line.join("   ·   ");
+        let fits = ui.painter().layout_no_wrap(one.clone(), body(14.0), DIM).size().x <= tw;
+        let facts = ui.painter().layout(if fits { one } else { line.join("\n") }, body(14.0), DIM, tw);
+        let facts_h = if line.is_empty() { 0.0 } else { facts.size().y + 8.0 };
+        let fs = fit_title(ui, &a.artist.name, tw, 72.0);
+        let title_h = line_galley(ui, &a.artist.name, heavy(fs), TEXT, tw).size().y + 4.0;
+        let block = 24.0 + title_h + facts_h + 22.0 + 44.0;
+        let h = (block + 2.0 * pad).max(d + 2.0 * pad + 12.0).max(if w >= 700.0 { 256.0 } else { 220.0 });
         let (rect, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
         let img = model::pick_image(&a.artist.images, 640);
         let tint = img.as_deref().and_then(|u| art_tint(ui, u));
         let fill = tint.map(|c| lerp_color(PANEL, c, 0.30)).unwrap_or(PANEL);
         ui.painter().rect_filled(rect, R_PANEL, fill);
-
-        let d = (h - 76.0).min(w * 0.3);
-        let pr = Rect::from_min_size(pos2(rect.left() + 38.0, rect.center().y - d / 2.0), vec2(d, d));
+        let pr = Rect::from_min_size(pos2(rect.left() + pad + 6.0, rect.center().y - d / 2.0), vec2(d, d));
         // A soft ring of the tint around the portrait.
         let ring = tint.map(|c| lerp_color(fill, c, 0.55)).unwrap_or(LINE_STRONG);
         ui.painter().circle_filled(pr.center(), d / 2.0 + 6.0, ring);
         art(ui, pr, img.as_deref(), (d / 2.0) as u8, ic::PERSON);
-
-        let left = pr.right() + 36.0;
-        let tw = rect.right() - 36.0 - left;
-        let fs = fit_title(ui, &a.artist.name, tw, 76.0);
-        let title_h = line_galley(ui, &a.artist.name, heavy(fs), TEXT, tw).size().y + 4.0;
-        // One line when it fits, otherwise one fact per line (never cut off mid-phrase).
-        let parts = self.artist_stats(a);
-        let one = parts.join("   ·   ");
-        let fits = ui.painter().layout_no_wrap(one.clone(), body(14.0), DIM).size().x <= tw;
-        let stats = ui.painter().layout(if fits { one } else { parts.join("\n") }, body(14.0), DIM, tw);
-        let stats_h = stats.size().y;
-        let block = 26.0 + title_h + 8.0 + stats_h + 26.0 + 44.0;
-        let mut y = rect.top() + ((h - block) / 2.0).max(16.0);
+        let left = rect.left() + left_x;
+        let right = left + tw;
+        let mut y = rect.top() + (h - block) / 2.0;
         overline(ui, pos2(left, y), "ARTIST");
-        y += 26.0;
-        y += hero_title(ui, pos2(left, y), &a.artist.name, tw, 76.0);
-        y += 8.0;
-        ui.painter().galley(pos2(left, y), stats, DIM);
-        y += stats_h + 26.0;
+        y += 24.0;
+        y += hero_title(ui, pos2(left, y), &a.artist.name, tw, 72.0);
+        if !line.is_empty() {
+            ui.painter().galley(pos2(left, y + 2.0), facts, DIM);
+        }
+        y += facts_h + 22.0;
 
         self.hero_buttons(ui, pos2(left, y), key, &a.top, "Play");
-        // Third button: every song.
-        let r = Rect::from_min_size(pos2(left + 124.0 + 34.0 * 2.0 + 18.0, y), vec2(116.0, 44.0));
+        let r = Rect::from_min_size(pos2(left + 124.0 + 34.0 * 2.0 + 12.0, y), vec2(104.0, 44.0));
         // (The All songs tab is right below when there's no room for it here.)
-        if r.right() <= rect.right() - 24.0 && ghost_pill(ui, r, "All songs", Id::unique(("artist-all", key))).clicked()
-        {
+        if r.right() <= right && ghost_pill(ui, r, "All songs", Id::unique(("artist-all", key))).clicked() {
             self.artist_view.tab = ArtistTab::Songs;
+        }
+
+        if side {
+            // A divider, then each number large with its label under it.
+            let x = rect.right() - pad - col_w;
+            let line_col = tint.map(|c| lerp_color(fill, c, 0.7)).unwrap_or(LINE_STRONG);
+            let each = 56.0;
+            let total = each * numbers.len() as f32 - 12.0;
+            let top = rect.center().y - total / 2.0;
+            ui.painter().vline(x - 28.0, (top - 6.0)..=(top + total + 6.0), Stroke::new(1.0, line_col));
+            for (i, (n, l)) in numbers.iter().enumerate() {
+                let y = top + i as f32 * each;
+                ui.painter().text(pos2(x, y), Align2::LEFT_TOP, n, heavy(24.0), TEXT);
+                ui.painter().text(pos2(x, y + 29.0), Align2::LEFT_TOP, l, body(12.5), DIM);
+            }
         }
     }
 
-    /// "Hip hop · Rap  ·  8 albums · 31 singles  ·  2014–2026  ·  12 liked songs"
-    fn artist_stats(&self, a: &ArtistPage) -> Vec<String> {
-        let mut parts: Vec<String> = Vec::new();
+    /// Genres, and up to three numbers with labels: albums, singles & EPs, then liked songs or
+    /// the first release's year.
+    fn artist_facts(&self, a: &ArtistPage) -> (Vec<String>, Vec<(String, String)>) {
         let genres: Vec<String> = a.artist.genres.iter().take(2).map(|g| capitalize(g)).collect();
-        if !genres.is_empty() {
-            parts.push(genres.join(" · "));
-        }
+        let genres = if genres.is_empty() { Vec::new() } else { vec![genres.join(" · ")] };
         let count = |g: &str| a.albums.iter().filter(|al| al.album_group == g).count();
-        let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let mut nums: Vec<(String, String)> = Vec::new();
+        let label = |n: usize, one: &str, many: &str| if n == 1 { one.to_owned() } else { many.to_owned() };
         let (albums, singles) = (count("album"), count("single"));
-        let mut rel = Vec::new();
         if albums > 0 {
-            rel.push(plural(albums, "album", "albums"));
+            nums.push((albums.to_string(), label(albums, "Album", "Albums")));
         }
         if singles > 0 {
-            rel.push(plural(singles, "single", "singles"));
-        }
-        if !rel.is_empty() {
-            parts.push(rel.join(" · "));
-        }
-        let years: Vec<&str> = Self::own_releases(a).map(|al| al.year()).filter(|y| !y.is_empty()).collect();
-        if let (Some(first), Some(last)) = (years.iter().min(), years.iter().max()) {
-            parts.push(if first == last { first.to_string() } else { format!("{first}–{last}") });
+            nums.push((singles.to_string(), label(singles, "Single or EP", "Singles & EPs")));
         }
         let liked = self.liked_by(&a.artist.id).len();
         if liked > 0 {
-            parts.push(plural(liked, "liked song", "liked songs"));
+            nums.push((liked.to_string(), label(liked, "Liked song", "Liked songs")));
+        } else if let Some(first) = Self::own_releases(a).map(|al| al.year()).filter(|y| !y.is_empty()).min() {
+            nums.push((first.to_owned(), "First release".to_owned()));
         }
-        parts
+        (genres, nums)
     }
 
     /// Songs in Liked Songs by this artist, if Liked Songs has been loaded.
@@ -208,10 +236,11 @@ impl App {
             }
         };
         match &latest {
-            Some(al) if w >= 900.0 => {
+            Some(al) if w >= 640.0 => {
                 let gap = 32.0;
-                let rw = (w * 0.3).clamp(240.0, 320.0);
+                let rw = (w * 0.3).clamp(200.0, 280.0);
                 ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     ui.allocate_ui_with_layout(
                         vec2(w - rw - gap, 0.0),
                         egui::Layout::top_down(egui::Align::Min),
@@ -233,7 +262,7 @@ impl App {
                 if let Some(al) = &latest {
                     ui.add_space(28.0);
                     section_head(ui, "Latest release", None);
-                    self.latest_release(ui, al, 260.0);
+                    self.latest_row(ui, al);
                 }
             }
         }
@@ -265,6 +294,37 @@ impl App {
     fn latest_release(&mut self, ui: &mut Ui, al: &Album, w: f32) {
         let (rect, _) = ui.allocate_exact_size(vec2(w, w + 56.0), Sense::hover());
         self.release_card(ui, rect, al);
+    }
+
+    /// The newest release as a wide row (cover beside its name), for narrow windows.
+    fn latest_row(&mut self, ui: &mut Ui, al: &Album) {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width().min(520.0), 104.0), Sense::hover());
+        let id = Id::unique(("latest-row", &al.id));
+        let resp = ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let hov = hover_ok(ui) && resp.hovered();
+        ui.painter().rect_filled(r, R_CARD, if hov { RAISED } else { PANEL });
+        let a = Rect::from_min_size(r.min, vec2(r.height(), r.height()));
+        art(ui, a, model::pick_image(&al.images, 120).as_deref(), R_CARD, ic::NOTE);
+        let tx = a.right() + 16.0;
+        let tw = r.right() - tx - 64.0;
+        let g = line_galley(ui, &al.name, semi(16.0), TEXT, tw);
+        let gh = g.size().y;
+        ui.painter().galley(pos2(tx, r.center().y - gh - 2.0), g, TEXT);
+        let kind =
+            if al.album_type == "single" && al.total_tracks > 3 { "EP".into() } else { capitalize(&al.album_type) };
+        let sub = [al.year().to_owned(), kind].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        ui.painter().text(pos2(tx, r.center().y + 4.0), Align2::LEFT_TOP, sub, body(13.0), DIM);
+        let key = format!("album:{}", al.id);
+        let here = self.is_ctx(&key);
+        let playing = here && self.pb.playing;
+        if (hov || playing) && play_dot(ui, pos2(r.right() - 34.0, r.center().y), 40.0, playing, id.with("p")).clicked()
+        {
+            self.acts.push(if here { Act::Cmd(Cmd::TogglePause) } else { Act::PlayKey(key) });
+            return;
+        }
+        if resp.clicked() {
+            self.acts.push(Act::Go(Route::Album(al.id.clone())));
+        }
     }
 
     /// An album or single, subtitled with its year and kind (the artist is already known).
