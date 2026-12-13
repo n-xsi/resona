@@ -1,0 +1,43 @@
+[package]
+name = "resona"
+version = "0.1.0"
+edition = "2024"
+description = "A light, native Spotify client for Windows, with synced lyrics and local file playback"
+license = "MIT"
+repository = "https://github.com/n-xsi/resona"
+readme = "README.md"
+keywords = ["spotify", "music", "player", "egui"]
+categories = ["multimedia::audio"]
+publish = false
+
+[dependencies]
+anyhow = "1.0.105"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+dirs = "7.0.0"
+eframe = "0.38"
+egui_extras = { version = "0.38", default-features = false, features = ["image"] }
+ehttp = "0.7"
+env_logger = "0.11.13"
+futures-util = "0.3"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+librespot-oauth = "0.8"
+lofty = "0.26.0"
+log = "0.4.35"
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "native-tls", "query"] }
+rfd = "0.18.0"
+rodio = { version = "0.23.0", default-features = false, features = ["playback", "symphonia-mp3", "symphonia-flac", "symphonia-aac", "symphonia-isomp4", "symphonia-vorbis", "symphonia-wav", "symphonia-pcm", "symphonia-ogg", "symphonia-alac"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "fs"] }
+tokio-tungstenite = "0.28"
+unicode-bidi = "0.3.18"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_Security"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

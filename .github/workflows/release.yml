@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $name = "resona-$version-windows-x64"
+          New-Item -ItemType Directory $name | Out-Null
+          Copy-Item target/release/resona.exe, install.ps1, README.md, LICENSE $name
+          Compress-Archive -Path "$name/*" -DestinationPath "$name.zip"
+          (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
+          "ASSET=$name" >> $env:GITHUB_ENV
+
+      - name: Release notes
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          $log = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($log, "(?ms)^## $([regex]::Escape($version))\s*\r?\n(.*?)(?=^## |\z)")
+          $notes = if ($m.Success) { $m.Groups[1].Value.Trim() } else { "Resona $version" }
+          $notes += "`n`n## Install`n`nDownload ``$env:ASSET.zip``, extract it and run ``resona.exe``, or right-click ``install.ps1`` and choose **Run with PowerShell** to install with shortcuts. See the [README](https://github.com/${{ github.repository }}#getting-started) for the one-time Spotify setup."
+          $notes | Out-File -Encoding utf8 notes.md
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: gh release create "${{ github.ref_name }}" "$env:ASSET.zip" "$env:ASSET.zip.sha256" --title "Resona ${{ github.ref_name }}" --notes-file notes.md

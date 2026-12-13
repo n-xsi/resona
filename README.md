@@ -1,0 +1,158 @@
+<p align="center">
+  <img src="assets/icon.png" width="96" alt="Resona icon">
+</p>
+
+<h1 align="center">Resona</h1>
+
+<p align="center">
+  A light, native Spotify client for Windows, with synced lyrics and local file playback.
+</p>
+
+<p align="center">
+  <a href="https://github.com/n-xsi/resona/releases/latest">Download</a> ·
+  <a href="#getting-started">Getting started</a> ·
+  <a href="#building-from-source">Build from source</a>
+</p>
+
+![Home](docs/screenshots/home.png)
+
+Resona is a small desktop app written in Rust. It browses your Spotify library through the Web
+API and plays audio through **Spotify Soloist**, Spotify's official headless player, so the
+Spotify app doesn't need to be running.
+
+> [!NOTE]
+> Resona is an independent project. It is not affiliated with or endorsed by Spotify.
+> Playback requires a **Spotify Premium** account.
+
+## Features
+
+- **Your whole library**: playlists, saved albums, followed artists and Liked Songs in a
+  sidebar you can filter, sort, pin to, and collapse into a slim rail (<kbd>Ctrl</kbd>+<kbd>B</kbd>).
+- **Home**: a featured banner from what you've been playing, jump-back-in shortcuts, recently
+  played, top artists and albums.
+- **Synced lyrics** from [LRCLIB](https://lrclib.net), with a full-screen view whose background
+  is an animated gradient taken from the cover's colours. Right-to-left lyrics (Arabic, Hebrew,
+  ...) are laid out correctly.
+- **Local files**: add folders of MP3, FLAC, M4A/AAC, OGG or WAV files and play them in the same
+  queue as Spotify tracks. Tags and embedded cover art are read automatically.
+- **A real queue**: add to queue, play next, shuffle, repeat, and an up-next list that always
+  shows what will actually play.
+- **Small and quick**: a single executable, GPU-drawn UI, cover art and library data cached on
+  disk so it opens instantly.
+
+| | |
+|---|---|
+| ![Playlist](docs/screenshots/playlist.png) | ![Lyrics](docs/screenshots/lyrics.png) |
+| ![Library](docs/screenshots/library.png) | ![Local files](docs/screenshots/local.png) |
+
+## Getting started
+
+### 1. Install
+
+Download `resona-0.1.0-windows-x64.zip` from the
+[latest release](https://github.com/n-xsi/resona/releases/latest) and extract it. Then either:
+
+- run `resona.exe` directly, or
+- right-click `install.ps1` → **Run with PowerShell** to install Resona to
+  `%LOCALAPPDATA%\Programs\Resona` with Desktop and Start menu shortcuts.
+
+Windows 10 or 11 (64-bit) is required.
+
+### 2. Connect your Spotify developer app
+
+Spotify heavily rate-limits the shared app IDs that open-source clients use, so Resona signs in
+with a free developer app of your own. This takes about a minute and only happens once.
+
+1. Open the [Spotify developer dashboard](https://developer.spotify.com/dashboard) and log in.
+2. Click **Create app**. Use any name and description, and add this Redirect URI:
+   ```
+   http://127.0.0.1:8898/login
+   ```
+3. Under *Which API/SDKs are you planning to use?* tick **Web API**, accept the terms and save.
+4. Open the app's **Settings**, copy the **Client ID** and paste it into Resona.
+5. Click **Continue with Spotify** and approve Resona in your browser.
+
+The Client ID isn't a secret; it is only used to sign in.
+
+### 3. Set up the player
+
+1. In Resona, open **Settings** and click **Get key** next to *Soloist key*. This opens
+   Spotify's Soloist page in your developer dashboard (Premium accounts only). Create a key and
+   paste it into Resona.
+2. Resona downloads Soloist from Spotify and starts it in the background.
+3. Pair it once: open Spotify on your phone or another computer, tap the devices icon and
+   pick **Resona**.
+
+That's it. From now on Resona starts the player by itself and keeps it up to date.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| <kbd>Space</kbd> | Play / pause |
+| <kbd>Ctrl</kbd>+<kbd>→</kbd> / <kbd>Ctrl</kbd>+<kbd>←</kbd> | Next / previous track |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd> | Search |
+| <kbd>Ctrl</kbd>+<kbd>B</kbd> | Collapse or expand the sidebar |
+| <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd> | Back / forward (mouse side buttons work too) |
+| <kbd>F11</kbd> | Full screen |
+| <kbd>Esc</kbd> | Leave the full-screen player |
+
+## Where your data lives
+
+| What | Where |
+|---|---|
+| Settings and sign-in | `%APPDATA%\Resona` |
+| Caches (audio, cover art, library data) and logs | `%LOCALAPPDATA%\Resona` |
+
+Your Soloist key is handed straight to Soloist, which keeps it; Resona doesn't store it. To
+remove everything, uninstall and delete both folders.
+
+## Building from source
+
+You need [Rust](https://rustup.rs) (stable, 1.85 or newer) on Windows.
+
+```powershell
+git clone https://github.com/n-xsi/resona.git
+cd resona
+cargo run --release
+```
+
+`install.ps1` builds a release binary and installs it with shortcuts when run from a source
+checkout.
+
+### Preview mode
+
+Set `RESONA_PREVIEW` to start with sample data and no account, which is handy for working on
+the interface. Values: `home`, `playlist`, `library`, `local`, `artist`, `settings`, `queue`,
+`lyrics`, `lyrics-ar`. `RESONA_PREVIEW_ART` can point to a folder of images to use as cover art.
+
+```powershell
+$env:RESONA_PREVIEW = "home"; cargo run --release
+```
+
+Previews use their own data folder (`Resona-preview`) and never touch a real install.
+
+### Project layout
+
+```
+src/
+  main.rs        window setup and logging
+  config.rs      settings, data folders, JSON cache
+  art.rs         background cover-art loader
+  model.rs       Spotify data types
+  lineup.rs      the play queue
+  local.rs       local file scanning and playback
+  soloist.rs     running and talking to Spotify Soloist
+  spotify/       backend task, Web API client, sign-in, lyrics
+  ui/            the interface: sidebar, header, player, pages, theme
+assets/          icons (generated by assets/mkicon.py)
+```
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `cargo fmt` and `cargo test` before opening a
+pull request.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,299 @@
+//! Sample data for `RESONA_PREVIEW`, so layouts can be checked without an account.
+
+use crate::ui::*;
+
+impl App {
+    /// Sample data for checking the layout without an account (RESONA_PREVIEW=1).
+    pub(crate) fn preview(&mut self) {
+        // Local images (RESONA_PREVIEW_ART=<folder of jpgs>) stand in for cover art.
+        let pics: Vec<String> = std::env::var("RESONA_PREVIEW_ART")
+            .ok()
+            .and_then(|d| std::fs::read_dir(d).ok())
+            .map(|rd| {
+                rd.flatten().map(|e| format!("file://{}", e.path().display().to_string().replace('\\', "/"))).collect()
+            })
+            .unwrap_or_default();
+        let pic = |i: usize| -> Vec<model::Image> {
+            if pics.is_empty() {
+                Vec::new()
+            } else {
+                vec![model::Image { url: pics[i % pics.len()].clone(), width: 640 }]
+            }
+        };
+        let art = |n: &str| model::ArtistRef { id: format!("a{n}"), name: n.into() };
+        let album = |n: &str, i: usize| Album {
+            id: format!("al{n}"),
+            name: n.into(),
+            release_date: "2024-01-01".into(),
+            artists: vec![art(ARTISTS[i % ARTISTS.len()])],
+            images: pic(i),
+            ..Default::default()
+        };
+        let tracks: Vec<Track> = (1..=24)
+            .map(|i| Track {
+                id: format!("t{i}"),
+                uri: format!("spotify:track:{i:022}"),
+                name: format!(
+                    "{}{}",
+                    TITLES[(i - 1) as usize % TITLES.len()],
+                    if i % 7 == 0 { " (Extended Version)" } else { "" }
+                ),
+                duration_ms: 150_000 + i * 7_000,
+                artists: if i % 5 == 0 {
+                    vec![art(ARTISTS[i as usize % ARTISTS.len()]), art(ARTISTS[(i as usize + 3) % ARTISTS.len()])]
+                } else {
+                    vec![art(ARTISTS[i as usize % ARTISTS.len()])]
+                },
+                album: Some(album(ALBUMS[i as usize % ALBUMS.len()], i as usize)),
+                explicit: i % 4 == 0,
+                kind: "track".into(),
+                ..Default::default()
+            })
+            .collect();
+        self.phase = Phase::Ready;
+        self.me = Some(Me { display_name: "Preview".into(), product: "premium".into(), ..Default::default() });
+        self.library = (1..=12)
+            .map(|i| {
+                let names = [
+                    "Late Night Drive",
+                    "Focus Flow",
+                    "Gym Rotation",
+                    "Sunday Morning",
+                    "Throwbacks",
+                    "Rainy Days",
+                    "Road Trip",
+                    "Deep Cuts",
+                    "Summer 2026",
+                    "Lo-fi Study",
+                    "Party Starters",
+                    "Acoustic",
+                ];
+                Playlist {
+                    id: format!("p{i}"),
+                    name: names[(i - 1) as usize % names.len()].into(),
+                    images: pic(60 + i as usize),
+                    owner: model::Owner { display_name: "you".into(), ..Default::default() },
+                    ..Default::default()
+                }
+            })
+            .collect();
+        self.library_loaded = true;
+        self.library_more = LibraryMore {
+            albums: ["Midnight Static", "Glass Houses", "Paper Moons", "Low Light"]
+                .iter()
+                .enumerate()
+                .map(|(i, n)| {
+                    let mut a = album(n, 80 + i);
+                    a.artists = vec![art(["Nova Lane", "The Hollows", "Iris Vale", "Kite Season"][i])];
+                    a
+                })
+                .collect(),
+            artists: ["Nova Lane", "The Hollows", "Iris Vale"]
+                .iter()
+                .enumerate()
+                .map(|(i, n)| Artist {
+                    id: format!("fa{i}"),
+                    name: (*n).into(),
+                    images: pic(90 + i),
+                    ..Default::default()
+                })
+                .collect(),
+        };
+        self.side = SidePrefs {
+            pins: vec!["playlist:p3".into()],
+            recent: vec!["playlist:p1".into(), "album:alGlass Houses".into()],
+            ..Default::default()
+        };
+        let local: Vec<Track> = ["Night Swim", "Static Bloom", "Glasshouse", "Orbit", "Half Light", "Paper Planes"]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| Track {
+                uri: format!("{}C:/Users/you/Music/Demo/{n}.flac", crate::local::PREFIX),
+                name: (*n).into(),
+                duration_ms: 180_000 + i as u64 * 13_000,
+                artists: vec![model::ArtistRef {
+                    id: String::new(),
+                    name: ["Demo Tapes", "Kite Season"][i % 2].into(),
+                }],
+                album: Some(Album {
+                    name: ["Bedroom Sessions", "Rough Mixes"][i % 2].into(),
+                    images: pic(100 + i),
+                    ..Default::default()
+                }),
+                kind: "track".into(),
+                ..Default::default()
+            })
+            .collect();
+        self.set_local(local);
+        self.local_requested = true;
+        self.side.local_dirs = Some(vec!["C:\\Users\\you\\Music".into(), "D:\\Recordings".into()]);
+        match std::env::var("RESONA_PREVIEW_SIDE").as_deref() {
+            Ok("collapsed") => self.side.collapsed = true,
+            Ok("compact") => self.side.compact = true,
+            Ok("albums") => self.side.kind = Some(LibKind::Album),
+            _ => {}
+        }
+        self.home = Some(Home {
+            recent: tracks.iter().take(8).cloned().collect(),
+            top_tracks: tracks.iter().skip(8).take(8).cloned().collect(),
+            top_artists: (1..=8)
+                .map(|i| Artist {
+                    id: format!("ar{i}"),
+                    name: ARTISTS[i as usize % ARTISTS.len()].into(),
+                    images: pic(30 + i),
+                    ..Default::default()
+                })
+                .collect(),
+            albums: (1..=8).map(|i| album(ALBUMS[i % ALBUMS.len()], 40 + i)).collect(),
+            all_time: tracks.iter().skip(12).take(10).cloned().collect(),
+            jump: (1..=5)
+                .map(|i| Shortcut {
+                    key: format!("album:j{i}"),
+                    title: ALBUMS[i % ALBUMS.len()].into(),
+                    subtitle: ARTISTS[(i + 2) % ARTISTS.len()].into(),
+                    image: pic(70 + i).first().map(|x| x.url.clone()),
+                })
+                .collect(),
+            slow_at: 0,
+        });
+        self.colls.insert(
+            "playlist:p1".into(),
+            Collection {
+                key: "playlist:p1".into(),
+                kind: Some(Kind::Playlist),
+                id: "p1".into(),
+                title: "Late Night Drive".into(),
+                image: pic(7).first().map(|i| i.url.clone()),
+                description: "Songs for the drive home, after the city goes quiet.".into(),
+                owner: "you".into(),
+                total: 24,
+                tracks: tracks.clone(),
+                complete: true,
+                ..Default::default()
+            },
+        );
+        self.requested.insert("playlist:p1".into());
+        self.pb.track = tracks.get(2).cloned();
+        self.pb.context = Some("playlist:p1".into());
+        self.pb.position_ms = 61_000;
+        self.pb.queue = tracks.iter().skip(14).take(2).cloned().collect();
+        self.pb.upcoming = tracks.iter().skip(3).take(10).cloned().collect();
+        self.engine = EngineInfo { state: EngineState::Ready, version: "2.0.0.24".into() };
+        match std::env::var("RESONA_PREVIEW").as_deref() {
+            Ok("playlist") => self.route = Route::Playlist("p1".into()),
+            Ok("library") => self.route = Route::Library,
+            Ok("local") => self.route = Route::Local,
+            Ok("settings") => self.route = Route::Settings,
+            Ok("artist") => {
+                let a = Artist {
+                    id: "ar1".into(),
+                    name: "Nova Lane".into(),
+                    genres: vec!["indie pop".into(), "bedroom pop".into()],
+                    images: pic(12),
+                    ..Default::default()
+                };
+                self.artists.insert(
+                    "artist:ar1".into(),
+                    ArtistPage {
+                        artist: a,
+                        top: tracks.iter().take(5).cloned().collect(),
+                        albums: (1..=6).map(|i| album(ALBUMS[i % ALBUMS.len()], 50 + i)).collect(),
+                    },
+                );
+                self.route = Route::Artist("ar1".into());
+            }
+            Ok("queue") => self.show_queue = true,
+            Ok("lyrics") | Ok("full") | Ok("lyrics-ar") => {
+                let ar = [
+                    "يا ليل يا عين",
+                    "قلبي معاك في كل مكان",
+                    "وأنا مستني على الطريق",
+                    "",
+                    "هوا هوا هوا",
+                    "خدني معاك بعيد",
+                    "Baby, hold on to the night",
+                    "يا ليل يا عين",
+                ];
+                let en = [
+                    "When the city lights are fading out",
+                    "I still hear you in the static",
+                    "Every road I take leads back to you",
+                    "",
+                    "Hold on, hold on to the night",
+                    "We were never meant to say goodbye",
+                    "Turn it up and let the silence break",
+                    "Hold on, hold on to the night",
+                    "Running through the dark like it's daylight",
+                ];
+                let custom = std::env::var("RESONA_PREVIEW_LYRICS").unwrap_or_default();
+                let custom: Vec<&str> = custom.split('|').filter(|l| !l.is_empty()).collect();
+                let words: Vec<&str> = if !custom.is_empty() {
+                    custom
+                } else if std::env::var("RESONA_PREVIEW").as_deref() == Ok("lyrics-ar") {
+                    ar.to_vec()
+                } else {
+                    en.to_vec()
+                };
+                if let Some(t) = self.pb.track.as_mut() {
+                    if words.len() == ar.len() {
+                        t.name = "HAWA / هوا".into();
+                    }
+                }
+                let uri = self.pb.track.as_ref().map(|t| t.uri.clone()).unwrap_or_default();
+                self.lyrics_req = uri.clone();
+                self.lyrics = Some(Lyrics {
+                    uri,
+                    found: true,
+                    synced: words.iter().enumerate().map(|(i, w)| (i as u64 * 12_000, w.to_string())).collect(),
+                    ..Default::default()
+                });
+                if std::env::var("RESONA_PREVIEW").as_deref() == Ok("full") {
+                    self.immersive = true; // no real full screen in a preview
+                } else {
+                    self.route = Route::Lyrics;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// Made-up names for the sample data.
+const TITLES: &[&str] = &[
+    "Neon Harbor",
+    "Slow Satellites",
+    "Paper Lanterns",
+    "Afterglow Avenue",
+    "Velvet Static",
+    "Northbound",
+    "Copper Skies",
+    "Silent Engines",
+    "Golden Hour Loop",
+    "Weightless",
+    "City of Glass",
+    "Low Orbit",
+    "Polaroid Summer",
+    "Echo Chamber",
+    "Midnight Arcade",
+    "Saltwater",
+    "Hollow Bones",
+    "First Light",
+    "Distant Signals",
+    "Lavender Haze Machine",
+    "Overpass",
+    "Quiet Riot of the Heart",
+    "Cassette Dreams",
+    "Undertow",
+];
+const ARTISTS: &[&str] = &[
+    "Nova Lane",
+    "The Hollows",
+    "Iris Vale",
+    "Kite Season",
+    "Marlow Bay",
+    "Static Gardens",
+    "June Arrow",
+    "Pale Comets",
+];
+const ALBUMS: &[&str] =
+    &["Midnight Static", "Glass Houses", "Paper Moons", "Low Light", "Satellite Hearts", "Coastlines", "Night Bloom"];

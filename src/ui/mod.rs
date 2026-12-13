@@ -1,0 +1,676 @@
+//! The interface: one `App` holding the UI state, drawn every frame. Each screen and
+//! part of the window lives in its own module and adds its methods to `App`.
+
+mod bidi;
+mod header;
+mod now_playing;
+mod onboarding;
+mod pages;
+mod player;
+mod preview;
+mod settings;
+mod sidebar;
+pub(crate) mod theme;
+mod tracks;
+mod widgets;
+
+use header::*;
+use now_playing::*;
+use onboarding::*;
+use pages::*;
+use player::*;
+use settings::*;
+use sidebar::*;
+use theme::{ic, *};
+use tracks::*;
+use widgets::*;
+
+use crate::config::{self, REDIRECT_URI, Settings};
+use crate::model::{self, Album, Artist, Me, Playlist, Track};
+use crate::spotify::{
+    ArtistPage, CacheSizes, Cmd, Collection, EngineInfo, EngineState, Ev, Handle, Home, Kind, LibraryMore, Lyrics,
+    Playback, Repeat, SearchResults, Shortcut,
+};
+use eframe::egui::{
+    self, Align2, Color32, CornerRadius, CursorIcon, FontId, Frame, Galley, Id, Key, Margin, Painter, Pos2, Rect,
+    Response, Sense, Stroke, Ui, Vec2, pos2, text::LayoutJob, vec2,
+};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, mpsc::Receiver},
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Route {
+    Home,
+    Search,
+    Liked,
+    Playlist(String),
+    Album(String),
+    Artist(String),
+    Settings,
+    Lyrics,
+    /// Everything saved, as a grid.
+    Library,
+    /// Music files on this PC.
+    Local,
+}
+
+impl Route {
+    fn key(&self) -> Option<String> {
+        match self {
+            Route::Liked => Some("liked".into()),
+            Route::Playlist(id) => Some(format!("playlist:{id}")),
+            Route::Album(id) => Some(format!("album:{id}")),
+            Route::Artist(id) => Some(format!("artist:{id}")),
+            Route::Local => Some("local".into()),
+            _ => None,
+        }
+    }
+    fn from_key(key: &str) -> Option<Route> {
+        let (k, id) = key.split_once(':').unwrap_or((key, ""));
+        Some(match k {
+            "liked" => Route::Liked,
+            "local" => Route::Local,
+            "playlist" => Route::Playlist(id.into()),
+            "album" => Route::Album(id.into()),
+            "artist" => Route::Artist(id.into()),
+            _ => return None,
+        })
+    }
+}
+
+enum Act {
+    Immersive(bool),
+    Fullscreen(bool),
+    Go(Route),
+    Back,
+    Forward,
+    Play {
+        key: String,
+        tracks: Vec<Track>,
+        index: usize,
+    },
+    /// Play a collection by key, loading it first if needed.
+    PlayKey(String),
+    Cmd(Cmd),
+}
+
+enum Phase {
+    Starting,
+    Setup { input: String, error: Option<String> },
+    Login { busy: bool, error: Option<String>, step: String },
+    Ready,
+}
+
+pub struct App {
+    be: Handle,
+    rx: Receiver<Ev>,
+    phase: Phase,
+    me: Option<Me>,
+    library: Vec<Playlist>,
+    library_loaded: bool,
+    /// Saved albums and followed artists.
+    library_more: LibraryMore,
+    lib_filter: String,
+    /// The library filter box is open, and wants focus.
+    lib_search: bool,
+    lib_focus: bool,
+    side: SidePrefs,
+    /// Library page: kind shown and filter text.
+    lib_page_kind: Option<LibKind>,
+    lib_page_q: String,
+    /// Local music found on this PC, and the state of looking for it.
+    local: Vec<Track>,
+    local_loaded: bool,
+    local_scanning: bool,
+    local_requested: bool,
+    local_q: String,
+    /// Answer from the open "add folder" dialog.
+    folder_pick: Option<Receiver<Option<std::path::PathBuf>>>,
+    home: Option<Home>,
+    colls: HashMap<String, Collection>,
+    artists: HashMap<String, ArtistPage>,
+    search_q: String,
+    search_sent: String,
+    search_edit: Option<Instant>,
+    search: Option<SearchResults>,
+    search_focus: bool,
+    route: Route,
+    back: Vec<Route>,
+    fwd: Vec<Route>,
+    requested: std::collections::HashSet<String>,
+    pending_play: Option<String>,
+    pb: Playback,
+    saved: HashMap<String, bool>,
+    toasts: Vec<(String, Instant)>,
+    show_queue: bool,
+    /// Lyrics of the current track, once looked up.
+    lyrics: Option<Lyrics>,
+    /// Track URI lyrics were last requested for.
+    lyrics_req: String,
+    /// Lyric line the view last scrolled to.
+    lyrics_line: Option<usize>,
+    /// Full-screen now-playing view.
+    immersive: bool,
+    /// Lyrics beside the cover in the full-screen view.
+    immersive_lyrics: bool,
+    /// Cover colours for the now-playing gradient: (art url, colours), plus the previous set and when it changed, for a crossfade.
+    palette: Option<(String, Palette)>,
+    palette_prev: Palette,
+    palette_at: f64,
+    /// Cover colours by art URL, and the home banner's colours and layout as shown (they ease towards each pick's).
+    palettes: HashMap<String, Palette>,
+    hero_pal: Palette,
+    /// When the pointer last moved (full-screen controls fade out when idle).
+    pointer_at: f64,
+    /// Full-screen change to send to the window.
+    fs_pending: Option<bool>,
+    /// The window is in real full screen (only with the now-playing view).
+    fullscreen: bool,
+    seek_drag: Option<f32>,
+    vol_before_mute: f32,
+    profile_open: bool,
+    hero_idx: usize,
+    hero_at: Instant,
+    last_scroll: f64,
+    settings: Settings,
+    client_id_input: String,
+    engine: EngineInfo,
+    key_input: String,
+    cache_sizes: Option<CacheSizes>,
+    acts: Vec<Act>,
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::install_fonts(&cc.egui_ctx);
+        theme::install_style(&cc.egui_ctx);
+        egui_extras::install_image_loaders(&cc.egui_ctx);
+        crate::art::ArtLoader::install(&cc.egui_ctx);
+        // Previews never start the backend (it would take over the running player).
+        let (be, rx) = if std::env::var("RESONA_PREVIEW").is_ok() {
+            crate::spotify::dummy()
+        } else {
+            crate::spotify::start(cc.egui_ctx.clone())
+        };
+        let mut app = Self {
+            be,
+            rx,
+            phase: Phase::Starting,
+            me: None,
+            library: Vec::new(),
+            library_loaded: false,
+            library_more: LibraryMore::default(),
+            lib_filter: String::new(),
+            lib_search: false,
+            lib_focus: false,
+            side: SidePrefs::load(),
+            lib_page_kind: None,
+            lib_page_q: String::new(),
+            local: Vec::new(),
+            local_loaded: false,
+            local_scanning: false,
+            local_requested: false,
+            local_q: String::new(),
+            folder_pick: None,
+            home: None,
+            colls: HashMap::new(),
+            artists: HashMap::new(),
+            search_q: String::new(),
+            search_sent: String::new(),
+            search_edit: None,
+            search: None,
+            search_focus: false,
+            route: Route::Home,
+            back: Vec::new(),
+            fwd: Vec::new(),
+            requested: Default::default(),
+            pending_play: None,
+            pb: Playback::default(),
+            saved: HashMap::new(),
+            toasts: Vec::new(),
+            show_queue: true,
+            lyrics: None,
+            lyrics_req: String::new(),
+            lyrics_line: None,
+            immersive: false,
+            immersive_lyrics: true,
+            palette: None,
+            palette_prev: DEFAULT_PALETTE,
+            palette_at: -10.0,
+            palettes: HashMap::new(),
+            hero_pal: DEFAULT_PALETTE,
+            pointer_at: 0.0,
+            fs_pending: None,
+            fullscreen: false,
+            seek_drag: None,
+            vol_before_mute: 0.6,
+            profile_open: false,
+            hero_idx: 0,
+            hero_at: Instant::now(),
+            last_scroll: -1.0,
+            settings: Settings::default(),
+            client_id_input: String::new(),
+            engine: EngineInfo::default(),
+            key_input: String::new(),
+            cache_sizes: None,
+            acts: Vec::new(),
+        };
+        if std::env::var("RESONA_PREVIEW").is_ok() {
+            app.preview();
+        }
+        app
+    }
+
+    fn drain(&mut self) {
+        if std::env::var("RESONA_PREVIEW").is_ok() {
+            while self.rx.try_recv().is_ok() {}
+            return;
+        }
+        while let Ok(ev) = self.rx.try_recv() {
+            match ev {
+                Ev::NeedSetup => {
+                    self.phase = Phase::Setup { input: String::new(), error: None };
+                }
+                Ev::NeedLogin => {
+                    self.phase = Phase::Login { busy: false, error: None, step: String::new() };
+                    self.reset_data();
+                }
+                Ev::LoggingIn(step) => {
+                    if !matches!(self.phase, Phase::Ready) {
+                        self.phase = Phase::Login { busy: true, error: None, step };
+                    }
+                }
+                Ev::LoginFailed(e) => {
+                    self.phase = Phase::Login { busy: false, error: Some(e), step: String::new() };
+                }
+                Ev::Settings(st) => {
+                    self.client_id_input = st.client_id.clone();
+                    self.settings = st;
+                }
+                Ev::Engine(e) => {
+                    if e.state == EngineState::Ready && self.engine.state != EngineState::Ready {
+                        self.key_input.clear();
+                    }
+                    self.engine = e;
+                }
+                Ev::CacheInfo(c) => self.cache_sizes = Some(c),
+                Ev::Ready(me) => {
+                    self.me = Some(me);
+                    self.phase = Phase::Ready;
+                }
+                Ev::Library(l) => {
+                    self.library = l;
+                    self.library_loaded = true;
+                }
+                Ev::Home(h) => self.home = Some(h),
+                Ev::LibraryMore(m) => self.library_more = m,
+                Ev::Local(t) => self.set_local(t),
+                Ev::Collection(c) => {
+                    let key = c.key.clone();
+                    let ready = !c.tracks.is_empty();
+                    self.colls.insert(key.clone(), c);
+                    if ready && self.pending_play.as_deref() == Some(key.as_str()) {
+                        self.pending_play = None;
+                        self.play_key(&key);
+                    }
+                }
+                Ev::CollectionMore { key, tracks, complete } => {
+                    if let Some(c) = self.colls.get_mut(&key) {
+                        c.tracks.extend(tracks);
+                        c.complete = complete;
+                    }
+                }
+                Ev::Artist(a) => {
+                    let key = format!("artist:{}", a.artist.id);
+                    self.artists.insert(key.clone(), a);
+                    if self.pending_play.as_deref() == Some(key.as_str()) {
+                        self.pending_play = None;
+                        self.play_key(&key);
+                    }
+                }
+                Ev::Search(r) => {
+                    if r.query == self.search_sent {
+                        self.search = Some(r);
+                    }
+                }
+                Ev::Playback(p) => self.pb = p,
+                Ev::Saved(id, s) => {
+                    self.saved.insert(id, s);
+                    self.colls.remove("liked");
+                    self.requested.remove("liked");
+                    if self.route == Route::Liked {
+                        self.request(&Route::Liked);
+                    }
+                }
+                Ev::Toast(t) => self.toasts.push((t, Instant::now())),
+                Ev::Lyrics(l) => {
+                    if l.uri == self.lyrics_req {
+                        self.lyrics = Some(l);
+                        self.lyrics_line = None;
+                    }
+                }
+            }
+        }
+    }
+
+    fn reset_data(&mut self) {
+        self.me = None;
+        self.library.clear();
+        self.library_loaded = false;
+        self.home = None;
+        self.colls.clear();
+        self.artists.clear();
+        self.search = None;
+        self.requested.clear();
+        self.route = Route::Home;
+        self.back.clear();
+        self.fwd.clear();
+    }
+
+    fn request(&mut self, r: &Route) {
+        let Some(key) = r.key() else { return };
+        if !self.requested.insert(key) {
+            return;
+        }
+        self.be.send(match r.clone() {
+            Route::Liked => Cmd::Liked,
+            Route::Playlist(id) => {
+                let snap = self.library.iter().find(|p| p.id == id).map(|p| p.snapshot_id.clone());
+                Cmd::Playlist(id, snap)
+            }
+            Route::Album(id) => Cmd::Album(id),
+            Route::Artist(id) => Cmd::Artist(id),
+            _ => return,
+        });
+    }
+
+    fn go(&mut self, r: Route) {
+        if r == self.route {
+            return;
+        }
+        self.request(&r);
+        if r == Route::Search {
+            self.search_focus = true;
+        }
+        if r == Route::Settings {
+            self.be.send(Cmd::CacheInfo);
+        }
+        let old = std::mem::replace(&mut self.route, r);
+        self.back.push(old);
+        self.fwd.clear();
+    }
+
+    fn tracks_for(&self, key: &str) -> Option<Vec<Track>> {
+        if key.starts_with("artist:") {
+            return self.artists.get(key).map(|a| a.top.clone());
+        }
+        self.colls.get(key).map(|c| c.tracks.clone())
+    }
+
+    fn play_key(&mut self, key: &str) {
+        match self.tracks_for(key) {
+            Some(t) if !t.is_empty() => {
+                // The backend picks a random start when shuffle is on.
+                self.be.send(Cmd::Play { key: key.to_owned(), tracks: t, index: crate::spotify::ANY_INDEX });
+            }
+            _ => {
+                self.pending_play = Some(key.to_owned());
+                if let Some(r) = Route::from_key(key) {
+                    self.requested.remove(key);
+                    self.request(&r);
+                }
+            }
+        }
+    }
+
+    fn apply(&mut self) {
+        for a in std::mem::take(&mut self.acts) {
+            match a {
+                // The now-playing view; leaving it also leaves full screen.
+                Act::Immersive(on) => {
+                    self.immersive = on;
+                    if !on && self.fullscreen {
+                        self.fullscreen = false;
+                        self.fs_pending = Some(false);
+                    }
+                }
+                // Real full screen, always with the now-playing view.
+                Act::Fullscreen(on) => {
+                    if on != self.fullscreen {
+                        self.fullscreen = on;
+                        self.fs_pending = Some(on);
+                    }
+                    if on {
+                        self.immersive = true;
+                    }
+                }
+                Act::Go(r) => {
+                    self.immersive = false;
+                    if self.fullscreen {
+                        self.fullscreen = false;
+                        self.fs_pending = Some(false);
+                    }
+                    self.go(r)
+                }
+                Act::Back => {
+                    if let Some(r) = self.back.pop() {
+                        let old = std::mem::replace(&mut self.route, r);
+                        self.fwd.push(old);
+                    }
+                }
+                Act::Forward => {
+                    if let Some(r) = self.fwd.pop() {
+                        let old = std::mem::replace(&mut self.route, r);
+                        self.back.push(old);
+                    }
+                }
+                Act::Play { key, tracks, index } => self.be.send(Cmd::Play { key, tracks, index }),
+                Act::PlayKey(k) => self.play_key(&k),
+                Act::Cmd(c) => self.be.send(c),
+            }
+        }
+    }
+
+    fn is_ctx(&self, key: &str) -> bool {
+        self.pb.context.as_deref() == Some(key)
+    }
+
+    fn cur_uri(&self) -> Option<String> {
+        self.pb.track.as_ref().map(|t| t.uri.clone())
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        let typing = ctx.memory(|m| m.focused().is_some());
+        ctx.input(|i| {
+            if !typing && i.key_pressed(Key::Space) {
+                self.acts.push(Act::Cmd(Cmd::TogglePause));
+            }
+            if i.modifiers.ctrl && i.key_pressed(Key::ArrowRight) {
+                self.acts.push(Act::Cmd(Cmd::Next));
+            }
+            if i.modifiers.ctrl && i.key_pressed(Key::ArrowLeft) {
+                self.acts.push(Act::Cmd(Cmd::Prev));
+            }
+            if i.modifiers.ctrl && i.key_pressed(Key::B) {
+                self.side.collapsed = !self.side.collapsed;
+                self.side.save();
+            }
+            if (i.modifiers.alt && i.key_pressed(Key::ArrowLeft))
+                || i.pointer.button_pressed(egui::PointerButton::Extra1)
+            {
+                self.acts.push(Act::Back);
+            }
+            if (i.modifiers.alt && i.key_pressed(Key::ArrowRight))
+                || i.pointer.button_pressed(egui::PointerButton::Extra2)
+            {
+                self.acts.push(Act::Forward);
+            }
+            if i.modifiers.ctrl && i.key_pressed(Key::K) {
+                self.acts.push(Act::Go(Route::Search));
+            }
+            if i.key_pressed(Key::F11) {
+                self.acts.push(Act::Fullscreen(!self.fullscreen));
+            }
+            if self.immersive && i.key_pressed(Key::Escape) {
+                self.acts.push(Act::Immersive(false));
+            }
+        });
+        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(Key::K)) {
+            self.search_focus = true;
+        }
+    }
+
+    fn main_area(&mut self, ui: &mut Ui) {
+        let full = ui.max_rect();
+        let body_rect = Rect::from_min_max(pos2(full.left(), full.top() + 2.0), full.max);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body_rect), |ui| {
+            let salt = format!("{:?}", self.route);
+            let mut area = egui::ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]);
+            // Preview only: start scrolled down, to check the lower part of a page.
+            if let Some(y) = std::env::var("RESONA_PREVIEW_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+                area = area.vertical_scroll_offset(y);
+            }
+            area.show(ui, |ui| {
+                Frame::new().inner_margin(Margin { left: 28, right: 20, top: 4, bottom: 28 }).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    match self.route.clone() {
+                        Route::Home => self.page_home(ui),
+                        Route::Settings => self.page_settings(ui),
+                        Route::Lyrics => self.page_lyrics(ui),
+                        Route::Library => self.page_library(ui),
+                        Route::Local => self.page_local(ui),
+                        Route::Search => self.page_search(ui),
+                        Route::Artist(id) => self.page_artist(ui, &id),
+                        r => {
+                            let key = r.key().unwrap_or_default();
+                            self.page_collection(ui, &key)
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    fn toasts(&mut self, ctx: &egui::Context) {
+        self.toasts.retain(|(_, t)| t.elapsed() < Duration::from_millis(3500));
+        let Some((msg, _)) = self.toasts.last() else { return };
+        let screen = ctx.content_rect();
+        egui::Area::new(Id::unique("toast"))
+            .order(egui::Order::Tooltip)
+            .anchor(Align2::CENTER_BOTTOM, vec2(-60.0, -28.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                Frame::new().fill(ACCENT).corner_radius(8).inner_margin(Margin::symmetric(16, 10)).show(ui, |ui| {
+                    ui.set_max_width(screen.width() * 0.5);
+                    ui.label(egui::RichText::new(msg).font(semi(14.0)).color(ON_ACCENT));
+                });
+            });
+        ctx.request_repaint_after(Duration::from_millis(500));
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.drain();
+        let ctx = ui.ctx().clone();
+        let ready = matches!(self.phase, Phase::Ready);
+        if ready && self.immersive {
+            self.shortcuts(&ctx);
+            self.want_lyrics();
+            egui::CentralPanel::no_frame().show(ui, |ui| self.immersive_view(ui));
+            if !self.fullscreen {
+                resize_edges(&ctx);
+            }
+            self.toasts(&ctx);
+            self.apply();
+            self.send_fullscreen(&ctx);
+            return;
+        }
+        egui::Panel::top("titlebar")
+            .show_separator_line(false)
+            .resizable(false)
+            .exact_size(if ready { HEADER_H } else { TITLE_H })
+            .frame(Frame::NONE)
+            .show(ui, |ui| if ready { self.header(ui) } else { title_bar(ui, 0.0) });
+        resize_edges(&ctx);
+        match self.phase {
+            Phase::Starting => {
+                egui::CentralPanel::no_frame().show(ui, |ui| {
+                    let r = ui.max_rect();
+                    ui.painter().rect_filled(r, 0.0, BG);
+                    logo(ui, r.center(), 26.0);
+                });
+                return;
+            }
+            Phase::Setup { .. } => {
+                self.setup_screen(ui);
+                return;
+            }
+            Phase::Login { .. } => {
+                self.login_screen(ui);
+                return;
+            }
+            Phase::Ready => {}
+        }
+        self.shortcuts(&ctx);
+        self.want_lyrics();
+
+        // Hover effects pause while the wheel moves content (see `hover_ok`).
+        let now = ctx.input(|i| i.time);
+        if ctx.input(|i| i.smooth_scroll_delta != Vec2::ZERO) {
+            self.last_scroll = now;
+        }
+        let scrolling = now - self.last_scroll < 0.15;
+        ctx.data_mut(|d| d.insert_temp(Id::unique("resona-scrolling"), scrolling));
+        if scrolling {
+            ctx.request_repaint_after(Duration::from_millis(160));
+        }
+
+        egui::Panel::left("sidebar")
+            .show_separator_line(false)
+            .resizable(false)
+            .exact_size(self.side_w())
+            .frame(Frame::new().fill(SIDEBAR))
+            .show(ui, |ui| self.sidebar(ui));
+        egui::Panel::right("player")
+            .show_separator_line(false)
+            .resizable(false)
+            .exact_size(344.0)
+            .frame(Frame::new().fill(BG).inner_margin(Margin { left: 0, right: 20, top: 2, bottom: 20 }))
+            .show(ui, |ui| self.player_panel(ui));
+        egui::CentralPanel::no_frame().frame(Frame::new().fill(BG)).show(ui, |ui| self.main_area(ui));
+
+        // Preview only: an open context menu, to check its size.
+        if std::env::var("RESONA_PREVIEW_MENU").is_ok() {
+            egui::Popup::new(
+                Id::unique("preview-menu"),
+                ctx.clone(),
+                pos2(160.0, 430.0),
+                egui::LayerId::new(egui::Order::Foreground, Id::unique("preview-menu-layer")),
+            )
+            .open(true)
+            .kind(egui::PopupKind::Menu)
+            .show(|ui| {
+                menu_item(ui, ic::PLAY, "Play");
+                menu_item(ui, ic::SHUFFLE, "Shuffle play");
+                menu_item(ui, ic::PIN, "Pin to top");
+                menu_item(ui, ic::COPY, "Copy link");
+            });
+        }
+        self.toasts(&ctx);
+        self.apply();
+        self.send_fullscreen(&ctx);
+    }
+
+    fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] {
+        BG.to_normalized_gamma_f32()
+    }
+
+    fn on_exit(&mut self) {
+        self.be.send(Cmd::Quit);
+    }
+}
