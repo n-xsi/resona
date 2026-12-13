@@ -40,6 +40,16 @@ const tour = [
     text: 'Point it at your music folders. MP3, FLAC, ALAC, AAC, OGG and WAV play in the same queue as Spotify songs, with their tags and cover art. (The songs in this screenshot are made up.)',
   },
 ]
+// Measured on one PC (Ryzen 7 7700X, 32 GB, Windows 11): Resona 0.4.2 against the Spotify app
+// 1.3.13, playing the same song, then paused and minimized, a minute each. Memory is Task
+// Manager's figure (private working set) summed over each app's processes, Soloist included.
+const usage = [
+  { label: 'Memory while playing', resona: 160, spotify: 759 },
+  { label: 'Memory while minimized', resona: 38, spotify: 728 },
+  { label: 'Space on disk', resona: 56, spotify: 447 },
+]
+const share = (n: number, of: number) => `${Math.max((n / of) * 100, 1.5)}%`
+
 const active = ref(0)
 const current = computed(() => tour[active.value]!)
 
@@ -135,6 +145,38 @@ const meta = computed(() =>
           alt="Resona's home page: a sidebar with the library, a grid of recent playlists and albums, and the player on the right"
         />
       </figure>
+    </section>
+
+    <section id="usage" class="wrap section">
+      <div class="head-row">
+        <h2>Light on your PC.</h2>
+        <p class="lede">
+          The official app is a web browser underneath. Resona draws itself natively, and while it’s minimized only
+          the player keeps running.
+        </p>
+      </div>
+      <div class="usage">
+        <div v-for="u in usage" :key="u.label" class="measure">
+          <h3>{{ u.label }}</h3>
+          <div class="bars">
+            <div class="bar-row">
+              <span class="who">Resona</span>
+              <span class="track"><span class="fill fill-resona" :style="{ width: share(u.resona, u.spotify) }" /></span>
+              <span class="mb num">{{ u.resona }} MB</span>
+            </div>
+            <div class="bar-row">
+              <span class="who">Spotify app</span>
+              <span class="track"><span class="fill fill-spotify" :style="{ width: '100%' }" /></span>
+              <span class="mb num">{{ u.spotify }} MB</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="method">
+        Measured on one PC (Ryzen 7 7700X, 32 GB, Windows 11) with Resona 0.4.2 and Spotify 1.3.13, each playing the
+        same song, then paused and minimized, for a minute each. Memory is Task Manager’s figure, summed over each app’s
+        processes, with Resona’s player included. Both used under 0.3% of the CPU. Your numbers will vary.
+      </p>
     </section>
 
     <section id="tour" class="wrap section">
@@ -358,6 +400,94 @@ const meta = computed(() =>
 .head-row .lede {
   margin: 0;
   justify-self: end;
+}
+
+/* Usage: each measure as a pair of bars, scaled to the larger of the two. */
+.usage {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.measure {
+  padding: 28px 28px 30px;
+  border-radius: var(--r-panel);
+  background: var(--panel);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.measure h3 {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--dim);
+  margin-bottom: 28px;
+}
+
+.bars {
+  display: grid;
+  gap: 18px;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    'who mb'
+    'track track';
+  gap: 8px 12px;
+  align-items: baseline;
+}
+
+.who {
+  grid-area: who;
+  font-size: 15px;
+  color: var(--dim);
+}
+
+.mb {
+  grid-area: mb;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.bar-row:first-child .who {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.bar-row:first-child .mb {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.track {
+  grid-area: track;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.fill-resona {
+  background: var(--accent);
+}
+
+.fill-spotify {
+  background: var(--line-strong);
+}
+
+.method {
+  margin: 28px 0 0;
+  max-width: 88ch;
+  color: var(--dimmer);
+  font-size: 14px;
 }
 
 /* Tabs, like the app's chips, on one track. */
@@ -634,7 +764,8 @@ const meta = computed(() =>
   .split-head {
     position: static;
   }
-  .steps {
+  .steps,
+  .usage {
     grid-template-columns: 1fr;
   }
   .step-n {
