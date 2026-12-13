@@ -6,7 +6,7 @@ export default defineNuxtConfig({
   app: {
     head: {
       htmlAttrs: { lang: 'en' },
-      title: 'Resona: a light Spotify client for Windows',
+      title: 'Resona: a light Spotify client for Windows and Linux',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
         { name: 'color-scheme', content: 'dark' },
@@ -14,10 +14,10 @@ export default defineNuxtConfig({
         {
           name: 'description',
           content:
-            'Resona is a small, native Spotify client for Windows, with synced lyrics, local files, a real queue and listening history. Free and open source.',
+            'Resona is a small, native Spotify client for Windows and Linux, with synced lyrics, local files, a real queue and listening history. Free and open source.',
         },
         { property: 'og:title', content: 'Resona' },
-        { property: 'og:description', content: 'A light, native Spotify client for Windows.' },
+        { property: 'og:description', content: 'A light, native Spotify client for Windows and Linux.' },
         { property: 'og:image', content: 'https://resona.nxsi.dev/og.png' },
         { property: 'og:url', content: 'https://resona.nxsi.dev/' },
         { name: 'twitter:card', content: 'summary_large_image' },

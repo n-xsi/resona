@@ -5,7 +5,7 @@
 <h1 align="center">Resona</h1>
 
 <p align="center">
-  A light, native Spotify client for Windows, with synced lyrics and local file playback.
+  A light, native Spotify client for Windows and Linux, with synced lyrics and local file playback.
 </p>
 
 <p align="center">
@@ -60,7 +60,7 @@ Spotify app doesn't need to be running.
 
 ### 1. Install
 
-Download the setup file (`resona-<version>-setup.exe`) from the
+**Windows.** Download the setup file (`resona-<version>-setup.exe`) from the
 [latest release](https://github.com/n-xsi/resona/releases/latest) and run it. It installs Resona
 for your user account (no admin rights needed) to `%LOCALAPPDATA%\Programs\Resona`, with a Start
 menu shortcut, an optional desktop shortcut, and an uninstaller in **Settings → Apps**.
@@ -70,6 +70,13 @@ folder. Either way, Resona updates itself.
 
 Windows 10 or 11 (64-bit) is required. The installer isn't code-signed, so Windows SmartScreen may
 ask you to confirm: click **More info → Run anyway**.
+
+**Linux.** Download `resona-<version>-linux-x86_64.zip` from the
+[latest release](https://github.com/n-xsi/resona/releases/latest), unzip it and run
+`./install.sh`. It installs Resona for your user account (no root needed) to `~/.local/bin`,
+with a launcher in your app menu, and Resona updates itself there. `./install.sh --uninstall`
+removes it. You need 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36
+or later), X11 or Wayland, and PipeWire or PulseAudio for sound.
 
 ### 2. Connect your Spotify developer app
 
@@ -129,17 +136,19 @@ files play in full quality.
 
 ## Where your data lives
 
-| What | Where |
-|---|---|
-| Settings and sign-in | `%APPDATA%\Resona` |
-| Caches (audio, cover art, library data) and logs | `%LOCALAPPDATA%\Resona` |
+| What | Windows | Linux |
+|---|---|---|
+| Settings and sign-in | `%APPDATA%\Resona` | `~/.config/Resona` |
+| Caches (audio, cover art, library data) and logs | `%LOCALAPPDATA%\Resona` | `~/.cache/Resona` |
 
 Your Soloist key is handed straight to Soloist, which keeps it; Resona doesn't store it. To
 remove everything, uninstall and delete both folders.
 
 ## Building from source
 
-You need [Rust](https://rustup.rs) (stable, 1.85 or newer) on Windows.
+You need [Rust](https://rustup.rs) (stable, 1.85 or newer). On Linux, also install the ALSA and
+OpenSSL headers and pkg-config (on Debian and Ubuntu: `sudo apt install libasound2-dev libssl-dev
+pkg-config`).
 
 ```powershell
 git clone https://github.com/n-xsi/resona.git
@@ -148,8 +157,14 @@ cargo run --release
 ```
 
 To build the installer, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run
-`iscc /DAppVersion=0.4.1 installer\resona.iss` after a release build; the setup file lands in
+`iscc /DAppVersion=0.5.0 installer\resona.iss` after a release build; the setup file lands in
 `target\installer`. `installer/mkimages.py` redraws its images from the app icon.
+
+On Linux, Resona sets text in [Inter](https://rsms.me/inter/) and draws icons from
+`assets/linux/resona-icons.ttf`: [Phosphor](https://phosphoricons.com) icons placed at the Segoe
+Fluent code points the app uses on Windows (`assets/linux/mkicons.py` rebuilds it). Both fonts'
+licenses are in `assets/linux`. To preview the Linux look on Windows, set
+`RESONA_BUNDLED_FONTS=assets\linux`.
 
 ### Preview mode
 

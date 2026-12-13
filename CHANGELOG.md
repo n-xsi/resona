@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- **Linux.** Resona now runs on 64-bit Linux (X11 or Wayland). Download the Linux zip, unzip it
+  and run `./install.sh`: it installs for your user account, adds Resona to your app menu, and
+  Resona keeps itself up to date from there. Playback uses Spotify Soloist's Linux build, which
+  Resona downloads from Spotify like on Windows.
+
 ## 0.4.2
 
 - **Half the memory.** Resona now uses about 115 MB instead of about 220 MB. Fonts are read from

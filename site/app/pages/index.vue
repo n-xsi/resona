@@ -84,8 +84,8 @@ const faq = [
   ['Do I need Spotify Premium?', 'Yes. Spotify only lets Premium accounts play through Soloist. Browsing works without it; playback doesn’t.'],
   ['Why do I need my own developer app?', 'Spotify heavily limits the shared app IDs that open-source clients use. With an app of your own, the limits are yours alone. It’s free and takes about a minute.'],
   ['Windows warned me. Is it safe?', 'The installer isn’t code-signed (certificates cost money), so SmartScreen may ask you to confirm: click More info, then Run anyway. The source is public, every release is built on GitHub from it, and each download has a published SHA-256.'],
-  ['Mac or Linux?', 'Not yet. Resona is written for Windows 10 and 11 (64-bit).'],
-  ['Where is my data kept?', 'Settings and sign-in in %APPDATA%\\Resona, caches and logs in %LOCALAPPDATA%\\Resona. Nothing is sent anywhere except to Spotify and, for lyrics, LRCLIB.'],
+  ['Which systems does it run on?', 'Windows 10 and 11 (64-bit), and 64-bit Linux from about 2022 on (Ubuntu 22.04, Debian 12, Fedora 36 or newer), on X11 or Wayland. A Mac version isn’t planned yet.'],
+  ['Where is my data kept?', 'On Windows, settings and sign-in are in %APPDATA%\\Resona, caches and logs in %LOCALAPPDATA%\\Resona. On Linux, they’re in ~/.config/Resona and ~/.cache/Resona. Nothing is sent anywhere except to Spotify and, for lyrics, LRCLIB.'],
 ]
 
 const copied = ref(false)
@@ -104,11 +104,25 @@ function tabKey(e: KeyboardEvent) {
   ;(document.getElementById(`tab-${tour[active.value]!.id}`) as HTMLElement | null)?.focus()
 }
 
+// The download offered first: Windows, unless the visitor is on Linux.
+const onLinux = ref(false)
+onMounted(() => {
+  onLinux.value = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)
+})
+const primary = computed(() =>
+  onLinux.value
+    ? { label: 'Download for Linux', url: rel.value?.linuxUrl, size: rel.value?.linuxSize }
+    : { label: 'Download for Windows', url: rel.value?.setupUrl, size: rel.value?.setupSize },
+)
+const other = computed(() =>
+  onLinux.value ? { label: 'Windows', url: rel.value?.setupUrl } : { label: 'Linux', url: rel.value?.linuxUrl },
+)
+
 const meta = computed(() =>
   [
     rel.value?.version && `Version ${rel.value.version}`,
-    megabytes(rel.value?.setupSize ?? 0),
-    'Windows 10 and 11',
+    megabytes(primary.value.size ?? 0),
+    onLinux.value ? '64-bit Linux' : 'Windows 10 and 11',
     'Spotify Premium',
   ].filter(Boolean),
 )
@@ -117,7 +131,7 @@ const meta = computed(() =>
 <template>
   <div>
     <section class="wrap hero">
-      <h1>Spotify for Windows, light and native.</h1>
+      <h1>Spotify, light and native.</h1>
       <div class="hero-foot">
         <p class="hero-text">
           Resona is a small desktop app for listening to Spotify. Synced lyrics, your own music files, and a queue you can
@@ -125,11 +139,12 @@ const meta = computed(() =>
         </p>
         <div class="hero-cta">
           <div class="actions">
-            <a class="pill pill-accent" :href="rel?.setupUrl"><DownloadIcon />Download for Windows</a>
+            <a class="pill pill-accent" :href="primary.url"><DownloadIcon />{{ primary.label }}</a>
             <a class="pill pill-ghost" href="https://github.com/n-xsi/resona">Source code</a>
           </div>
           <p class="meta">
             <span v-for="m in meta" :key="m">{{ m }}</span>
+            <span>Also for <a :href="other.url">{{ other.label }}</a></span>
           </p>
         </div>
       </div>
@@ -247,8 +262,10 @@ const meta = computed(() =>
           <span class="step-n num">1</span>
           <h3>Install</h3>
           <p>
-            Run the <a :href="rel?.setupUrl">setup file</a>. It installs for your account only, so no admin rights are
-            needed. If SmartScreen asks, choose <strong>More info</strong>, then <strong>Run anyway</strong>.
+            On Windows, run the <a :href="rel?.setupUrl">setup file</a>. If SmartScreen asks, choose
+            <strong>More info</strong>, then <strong>Run anyway</strong>. On Linux, unzip the
+            <a :href="rel?.linuxUrl">Linux download</a> and run <code>./install.sh</code>. Either way it installs for your
+            account only, with no admin rights needed.
           </p>
         </li>
         <li>
@@ -306,12 +323,13 @@ const meta = computed(() =>
       <img src="/icon.png" alt="" width="88" height="88" />
       <h2>Give Resona a listen.</h2>
       <div class="actions">
-        <a class="pill pill-accent" :href="rel?.setupUrl"><DownloadIcon />Download for Windows</a>
+        <a class="pill pill-accent" :href="primary.url"><DownloadIcon />{{ primary.label }}</a>
         <NuxtLink class="pill pill-ghost" to="/changelog">What’s new</NuxtLink>
       </div>
       <p class="meta">
         <span v-if="rel?.date">Version {{ rel.version }}, released {{ shortDate(rel.date) }}</span>
-        <span>Prefer no installer? <a :href="rel?.zipUrl">Get the zip</a></span>
+        <span>Also for <a :href="other.url">{{ other.label }}</a></span>
+        <span v-if="!onLinux">Prefer no installer? <a :href="rel?.zipUrl">Get the zip</a></span>
       </p>
     </section>
   </div>

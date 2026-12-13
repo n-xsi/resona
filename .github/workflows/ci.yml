@@ -31,15 +31,17 @@ jobs:
       # Start the preview on a virtual display (software Vulkan) and keep a screenshot.
       - name: Smoke test
         run: |
-          sudo apt-get install -y xvfb mesa-vulkan-drivers imagemagick fonts-noto-cjk
+          sudo apt-get install -y xvfb libxkbcommon-x11-0 mesa-vulkan-drivers imagemagick fonts-noto-cjk
           export DISPLAY=:99
           Xvfb :99 -screen 0 1440x900x24 &
           sleep 2
           RESONA_PREVIEW=home target/release/resona &
+          app=$!
           sleep 25
           import -window root preview.png
-          kill %2 || true
-          cat ~/.cache/Resona-preview/resona-preview.log ~/.cache/Resona/resona-preview.log 2>/dev/null || true
+          cat ~/.cache/Resona-preview/resona-preview.log 2>/dev/null || true
+          # Still running after 25 seconds, or the test fails.
+          kill "$app"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
