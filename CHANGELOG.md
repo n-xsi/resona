@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - Fixed playback stopping after a song played on its own (from Home or Search). Resona no longer
   relies on Spotify's autoplay, which is off or never starts for some accounts: it lines up its
