@@ -21,6 +21,9 @@ optdepends=('xdg-utils: open music folders in your file manager'
             'pipewire-pulse: sound through PipeWire (or use PulseAudio)')
 provides=('resona')
 conflicts=('resona-bin')
+# makepkg's link-time optimization turns the bundled C code (aws-lc) into objects Rust's
+# linker can't use; Cargo does its own LTO.
+options=('!lto')
 
 # The repository this file sits in.
 _repo="$(realpath "$startdir/../..")"
