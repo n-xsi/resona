@@ -14,6 +14,8 @@ optdepends=('xdg-utils: open music folders in your file manager'
             'pipewire-pulse: sound through PipeWire (or use PulseAudio)')
 provides=('resona')
 conflicts=('resona')
+# The release binary is already stripped: no separate debug package.
+options=('!debug')
 source=("resona-$pkgver-linux-x86_64.zip::https://github.com/n-xsi/resona/releases/download/v$pkgver/resona-$pkgver-linux-x86_64.zip")
 sha256sums=('@SHA256@')
 

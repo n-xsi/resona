@@ -50,9 +50,12 @@ jobs:
           # Sign the package and the repository index with Resona's packaging key.
           printf '%s\n' "$SIGNING_KEY" | gpg --batch --import
           key=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')
-          mkdir /repo && cp resona-bin-*.pkg.tar.zst /repo/
+          mkdir /repo && cp resona-bin-[0-9]*.pkg.tar.zst /repo/
           cd /repo
-          gpg --batch --yes --pinentry-mode loopback --passphrase '' --local-user "$key" --detach-sign resona-bin-*.pkg.tar.zst
+          for p in resona-bin-*.pkg.tar.zst; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase '' --local-user "$key" --detach-sign "$p"
+            test -f "$p.sig"
+          done
           repo-add --sign --key "$key" resona.db.tar.zst resona-bin-*.pkg.tar.zst
           # GitHub release assets can't be symlinks: upload the index under the names pacman asks for.
           for f in db files; do
