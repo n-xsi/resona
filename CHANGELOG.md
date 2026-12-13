@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A calmer home page: a greeting, one grid of shortcuts, then plain shelves. The rotating banner
+  and the boxed panels are gone, and songs you have on repeat get their own shelf.
+
 ## 0.3.0
 
 - Fixed playback stopping after a song played on its own (from Home or Search). Resona no longer

@@ -28,8 +28,8 @@ Spotify app doesn't need to be running.
 
 - **Your whole library**: playlists, saved albums, followed artists and Liked Songs in a
   sidebar you can filter, sort, pin to, and collapse into a slim rail (<kbd>Ctrl</kbd>+<kbd>B</kbd>).
-- **Home**: a featured banner from what you've been playing, jump-back-in shortcuts, recently
-  played, top artists and albums.
+- **Home**: shortcuts to the places you were just listening, then shelves of recently played,
+  top artists, songs on repeat and saved albums.
 - **Synced lyrics** from [LRCLIB](https://lrclib.net), with a full-screen view whose background
   is an animated gradient taken from the cover's colours. Right-to-left lyrics (Arabic, Hebrew,
   ...) are laid out correctly.

@@ -242,12 +242,6 @@ pub(crate) fn spaced(ui: &Ui, text: &str, font: FontId, col: Color32, spacing: f
 }
 
 /// Small letter-spaced label above a page title ("PLAYLIST", "ARTIST").
-/// Smaller letter-spaced label, for inside panels.
-pub(crate) fn overline_at(ui: &Ui, pos: Pos2, text: &str) {
-    let g = spaced(ui, text, semi(11.0), ACCENT_HOT, 1.8);
-    ui.painter().galley(pos, g, ACCENT_HOT);
-}
-
 pub(crate) fn overline(ui: &Ui, pos: Pos2, text: &str) {
     let g = spaced(ui, text, semi(12.0), ACCENT_HOT, 1.8);
     ui.painter().galley(pos, g, ACCENT_HOT);

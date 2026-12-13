@@ -174,21 +174,6 @@ impl App {
         }
     }
 
-    /// A cover's colours, worked out once its small copy has loaded.
-    pub(crate) fn palette_for(&mut self, ctx: &egui::Context, url: &str) -> Option<Palette> {
-        if let Some(p) = self.palettes.get(url) {
-            return Some(*p);
-        }
-        if let Ok(egui::load::ImagePoll::Ready { image }) =
-            ctx.try_load_image(&crate::art::art_uri(url, 48.0), egui::SizeHint::default())
-        {
-            let p = palette_of(&image);
-            self.palettes.insert(url.to_owned(), p);
-            return Some(p);
-        }
-        None
-    }
-
     /// Full-screen now playing: cover, controls and lyrics over a drifting gradient of the art's colours.
     pub(crate) fn immersive_view(&mut self, ui: &mut Ui) {
         let full = ui.max_rect();
