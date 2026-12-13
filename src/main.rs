@@ -8,6 +8,7 @@ mod model;
 mod soloist;
 mod spotify;
 mod ui;
+mod update;
 
 use eframe::egui;
 
@@ -20,6 +21,8 @@ fn icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
+    // After an update restart, let the previous instance close first.
+    update::wait_for_previous(&std::env::args().collect::<Vec<_>>());
     // Log to %LOCALAPPDATA%\\Resona\\resona.log (the release build has no console).
     let log_dir = config::cache_root();
     let _ = std::fs::create_dir_all(&log_dir);

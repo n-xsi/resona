@@ -97,6 +97,9 @@ impl App {
             });
         }
 
+        section(ui, "Updates");
+        self.update_settings(ui, &mut s);
+
         section(ui, "About");
         ui.label(
             egui::RichText::new(format!(

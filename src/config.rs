@@ -23,11 +23,42 @@ pub struct Settings {
     pub volume: f32,
     /// Shuffle on/off, remembered between runs.
     pub shuffle: bool,
+    /// How Resona keeps itself up to date.
+    pub updates: UpdateMode,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UpdateMode {
+    /// Check now and then, download and install in the background; it applies on restart.
+    #[default]
+    Auto,
+    /// Check now and then, and say when there's a new version.
+    Notify,
+    /// Only check when asked to.
+    Off,
+}
+
+impl UpdateMode {
+    pub const ALL: [UpdateMode; 3] = [UpdateMode::Auto, UpdateMode::Notify, UpdateMode::Off];
+    pub fn label(self) -> &'static str {
+        match self {
+            UpdateMode::Auto => "Install automatically",
+            UpdateMode::Notify => "Tell me first",
+            UpdateMode::Off => "Don't check",
+        }
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { client_id: String::new(), soloist_key: false, audio_cache_gb: 2, volume: 0.6, shuffle: false }
+        Self {
+            client_id: String::new(),
+            soloist_key: false,
+            audio_cache_gb: 2,
+            volume: 0.6,
+            shuffle: false,
+            updates: UpdateMode::Auto,
+        }
     }
 }
 

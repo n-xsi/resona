@@ -127,6 +127,16 @@ impl App {
         self.set_local(local);
         self.local_requested = true;
         self.side.local_dirs = Some(vec!["C:\\Users\\you\\Music".into(), "D:\\Recordings".into()]);
+        // RESONA_PREVIEW_UPDATE=ready|downloading shows the update states.
+        match std::env::var("RESONA_PREVIEW_UPDATE").as_deref() {
+            Ok("ready") => self.updater.preview(crate::update::State::Ready("0.2.0".into())),
+            Ok("downloading") => self.updater.preview(crate::update::State::Downloading {
+                version: "0.2.0".into(),
+                done: 4_200_000,
+                total: 12_000_000,
+            }),
+            _ => {}
+        }
         match std::env::var("RESONA_PREVIEW_SIDE").as_deref() {
             Ok("collapsed") => self.side.collapsed = true,
             Ok("compact") => self.side.compact = true,

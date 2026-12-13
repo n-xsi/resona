@@ -68,6 +68,8 @@ impl App {
             if square_btn(ui, ic::SETTINGS, h, self.route == Route::Settings, "Settings").clicked() {
                 self.acts.push(Act::Go(Route::Settings));
             }
+            ui.add_space(4.0);
+            self.update_badge(ui);
         });
     }
 

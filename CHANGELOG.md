@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Resona now updates itself from GitHub Releases: it checks at start and every few hours,
+  verifies the download's SHA-256 and installs it in the background, ready on the next restart.
+  Choose between installing automatically, being asked first, or checking by hand in
+  Settings → Updates. Updating from 0.1.0 needs one manual download, since 0.1.0 can't update itself.
+- Fixed the home banner's text, buttons and cover overlapping in narrow windows and with long
+  titles; the banner now grows to fit and drops the cover when there isn't room.
+- Fixed the album name in the player card running into the progress bar in short windows.
+
 ## 0.1.0
 
 First public release.

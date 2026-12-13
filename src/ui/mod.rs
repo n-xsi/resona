@@ -12,6 +12,7 @@ mod settings;
 mod sidebar;
 pub(crate) mod theme;
 mod tracks;
+mod updates;
 mod widgets;
 
 use header::*;
@@ -130,6 +131,9 @@ pub struct App {
     local_q: String,
     /// Answer from the open "add folder" dialog.
     folder_pick: Option<Receiver<Option<std::path::PathBuf>>>,
+    updater: crate::update::Updater,
+    /// When to look for a new version next (unless updates are off).
+    next_update_check: Instant,
     home: Option<Home>,
     colls: HashMap<String, Collection>,
     artists: HashMap<String, ArtistPage>,
@@ -216,6 +220,8 @@ impl App {
             local_requested: false,
             local_q: String::new(),
             folder_pick: None,
+            updater: crate::update::Updater::new(cc.egui_ctx.clone()),
+            next_update_check: Instant::now() + Duration::from_secs(8),
             home: None,
             colls: HashMap::new(),
             artists: HashMap::new(),
@@ -577,6 +583,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         self.drain();
         let ctx = ui.ctx().clone();
+        self.auto_update(&ctx);
         let ready = matches!(self.phase, Phase::Ready);
         if ready && self.immersive {
             self.shortcuts(&ctx);
