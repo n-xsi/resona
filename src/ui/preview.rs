@@ -275,6 +275,33 @@ impl App {
             Ok("library") => self.route = Route::Library,
             Ok("local") => self.route = Route::Local,
             Ok("settings") => self.route = Route::Settings,
+            // A real artist (and album) from the cache, by id: RESONA_PREVIEW_ARTIST, RESONA_PREVIEW_ALBUM.
+            Ok(page @ ("artist" | "album"))
+                if std::env::var("RESONA_PREVIEW_ARTIST")
+                    .ok()
+                    .and_then(|id| crate::config::load_json::<ArtistPage>(&format!("artist:{id}")))
+                    .is_some() =>
+            {
+                let id = std::env::var("RESONA_PREVIEW_ARTIST").unwrap_or_default();
+                let key = format!("artist:{id}");
+                let mut a: ArtistPage = crate::config::load_json(&key).unwrap_or_default();
+                model::dedupe_by_name(&mut a.top);
+                self.artists.insert(key, a);
+                if let Some(songs) = crate::config::load_json::<Vec<Track>>(&format!("artist-songs:{id}")) {
+                    self.artist_songs.insert(id.clone(), songs);
+                }
+                self.artist_view = ArtistView::on_tab(&id, &std::env::var("RESONA_PREVIEW_TAB").unwrap_or_default());
+                self.route = Route::Artist(id.clone());
+                let album = std::env::var("RESONA_PREVIEW_ALBUM").unwrap_or_default();
+                if page == "album" {
+                    let key = format!("album:{album}");
+                    if let Some(c) = crate::config::load_json::<Collection>(&key) {
+                        self.colls.insert(key.clone(), c);
+                        self.requested.insert(key);
+                        self.route = Route::Album(album);
+                    }
+                }
+            }
             Ok(page @ ("artist" | "album")) => {
                 let a = Artist {
                     id: "ar1".into(),

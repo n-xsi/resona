@@ -179,6 +179,13 @@ pub struct Page<T> {
 
 /// Parse a paging object. `wrap` names the key that holds the real object in each entry
 /// ("track" for playlist and saved-track entries; newer responses use "item").
+/// Drop repeats of a song (Spotify lists the single and album versions separately), by
+/// lowercase name, keeping the first.
+pub fn dedupe_by_name(tracks: &mut Vec<Track>) {
+    let mut seen = std::collections::HashSet::new();
+    tracks.retain(|t| seen.insert(t.name.to_lowercase()));
+}
+
 pub fn page<T: for<'de> Deserialize<'de>>(v: &Value, wrap: Option<&str>) -> Page<T> {
     let items = v
         .get("items")

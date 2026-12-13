@@ -521,7 +521,8 @@ impl Api {
 
     pub(crate) async fn artist(&self, id: &str) -> Result<()> {
         let key = format!("artist:{id}");
-        if let Some(a) = config::load_json::<ArtistPage>(&key) {
+        if let Some(mut a) = config::load_json::<ArtistPage>(&key) {
+            model::dedupe_by_name(&mut a.top);
             // Pages saved before releases were grouped are refreshed straight away.
             let grouped = a.albums.iter().all(|al| !al.album_group.is_empty());
             self.emit(Ev::Artist(a));
@@ -544,6 +545,7 @@ impl Api {
                     .collect();
             }
         }
+        model::dedupe_by_name(&mut top_tracks);
         let page = ArtistPage { artist, top: top_tracks, albums };
         config::save_json(&key, &page);
         self.emit(Ev::Artist(page));
