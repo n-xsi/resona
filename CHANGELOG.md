@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 - **A full queue page.** Open it from Up next (or with Ctrl+Shift+J) to see everything that
   plays next: what's playing, your queue, the rest of the list and autoplay picks. Drag queued

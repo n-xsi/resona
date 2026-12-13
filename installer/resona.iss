@@ -5,7 +5,7 @@
 ;
 ; Build a release binary first, then:
 ;
-;   iscc /DAppVersion=0.4.0 installer\resona.iss
+;   iscc /DAppVersion=0.4.1 installer\resona.iss
 ;
 ; The setup file is written to target\installer.
 
