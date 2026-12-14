@@ -333,12 +333,17 @@ impl App {
         ui.painter().galley(pos2(rect.left(), a.bottom() + 30.0), g, DIM);
         if let Some((key, here)) = play_key {
             let playing = here && self.pb.playing;
-            if hov || playing {
-                let c = a.right_bottom() - vec2(26.0, 26.0);
-                if play_dot(ui, c, 40.0, playing, id.with("play")).clicked() {
-                    self.acts.push(if here { Act::Cmd(Cmd::TogglePause) } else { Act::PlayKey(key) });
-                    return resp.clone();
-                }
+            let c = a.right_bottom() - vec2(26.0, 26.0);
+            // The button's spot always plays, even in a frame where hover is off and it isn't
+            // drawn, so a click there never falls through to the card and opens it instead.
+            let clicked = if hov || playing {
+                play_dot(ui, c, 40.0, playing, id.with("play")).clicked()
+            } else {
+                ui.interact(Rect::from_center_size(c, vec2(40.0, 40.0)), id.with("play"), Sense::click()).clicked()
+            };
+            if clicked {
+                self.acts.push(if here { Act::Cmd(Cmd::TogglePause) } else { Act::PlayKey(key) });
+                return resp.clone();
             }
         }
         resp

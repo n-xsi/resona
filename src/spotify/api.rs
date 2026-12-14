@@ -711,7 +711,9 @@ pub(crate) fn entity_name(v: &Value) -> String {
 }
 
 pub(crate) fn uri_id(uri: &str) -> String {
-    uri.rsplit(':').next().unwrap_or("").to_owned()
+    // Some URIs carry a query, like `spotify:playlist:ID?sessionId=..&mode=enhanced`.
+    let id = uri.rsplit(':').next().unwrap_or("");
+    id.split(['?', '#']).next().unwrap_or("").to_owned()
 }
 
 pub(crate) fn entity_track(v: &Value) -> Option<Track> {
@@ -771,5 +773,17 @@ pub(crate) fn context_key(uri: &str) -> String {
         ["spotify", "album", id] => format!("album:{id}"),
         ["spotify", "artist", id] => format!("artist:{id}"),
         _ => uri.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod uri_tests {
+    #[test]
+    fn ids_drop_the_query() {
+        assert_eq!(
+            super::uri_id("spotify:playlist:0KKM40010KXCDqNsLu4DB6?sessionId=1&mode=enhanced"),
+            "0KKM40010KXCDqNsLu4DB6"
+        );
+        assert_eq!(super::uri_id("spotify:album:abc"), "abc");
     }
 }

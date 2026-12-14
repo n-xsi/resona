@@ -721,8 +721,13 @@ impl eframe::App for App {
 
         // Hover effects pause while the wheel moves content (see `hover_ok`).
         let now = ctx.input(|i| i.time);
-        if ctx.input(|i| i.smooth_scroll_delta != Vec2::ZERO) {
+        // Touchpads can send a trickle of tiny scroll events while fingers rest on them, so only
+        // real movement counts, and moving the pointer brings hover back at once.
+        let (scrolled, moved) = ctx.input(|i| (i.smooth_scroll_delta.length() > 1.0, i.pointer.delta() != Vec2::ZERO));
+        if scrolled {
             self.last_scroll = now;
+        } else if moved {
+            self.last_scroll = f64::NEG_INFINITY;
         }
         let scrolling = now - self.last_scroll < 0.15;
         ctx.data_mut(|d| d.insert_temp(Id::unique("resona-scrolling"), scrolling));

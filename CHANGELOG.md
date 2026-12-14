@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.2
+
+- **Play buttons on cards always play.** On touchpads (seen on Hyprland) the button could flicker
+  and a click on it opened the playlist instead of playing it.
+- **Settings no longer crash in narrow windows**, as tiling window managers can make them.
+- **Playlists opened from Home are the same playlist as in your library**, not a second copy.
+
 ## 0.5.1
 
 - **Updates wait for you.** Resona tells you when a new version is out and installs it only
