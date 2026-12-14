@@ -437,7 +437,9 @@ pub(crate) fn setting_row(ui: &mut Ui, title: &str, desc: &str, control: impl Fn
     // The text gets what the controls leave (as wide as they were last frame).
     let ctl_id = Id::unique(("setting-controls", title));
     let ctl_w: f32 = ui.data(|d| d.get_temp(ctl_id)).unwrap_or(w * 0.4);
-    let text_w = (w - ctl_w - 32.0).clamp(160.0, w * 0.62);
+    // In a narrow window (tiling window managers ignore the minimum size) w * 0.62 can be under 160.
+    let most = w * 0.62;
+    let text_w = (w - ctl_w - 32.0).max(160.0).min(most);
     ui.horizontal(|ui| {
         ui.set_min_height(58.0);
         ui.vertical(|ui| {
