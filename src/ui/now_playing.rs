@@ -19,138 +19,8 @@ impl App {
         if t.uri != self.lyrics_req {
             self.lyrics_req = t.uri.clone();
             self.lyrics = None;
-            self.lyrics_line = None;
             self.be.send(Cmd::Lyrics(t));
         }
-    }
-
-    /// Lines of the current song's lyrics, following playback. Drawn into a scroll area.
-    pub(crate) fn lyrics_lines(&mut self, ui: &mut Ui, size: f32, align_center: bool, backdrop: Backdrop) {
-        let w = ui.available_width();
-        let pad = ui.clip_rect().height() * 0.35;
-        let note = |ui: &mut Ui, text: &str| {
-            ui.add_space(pad * 0.6);
-            let layout = if align_center {
-                egui::Layout::top_down(egui::Align::Center)
-            } else {
-                egui::Layout::top_down(egui::Align::Min)
-            };
-            ui.with_layout(layout, |ui| ui.label(egui::RichText::new(text).font(heavy(size * 0.8)).color(DIM)));
-        };
-        let Some(track) = self.pb.track.clone() else {
-            return note(ui, "Play something to see its lyrics.");
-        };
-        let Some(l) = self.lyrics.clone().filter(|l| l.uri == track.uri) else {
-            return note(ui, "Looking for lyrics…");
-        };
-        if !l.found {
-            return note(ui, "No lyrics found for this song.");
-        }
-        if l.instrumental && l.synced.is_empty() {
-            return note(ui, "♪  Instrumental");
-        }
-        ui.add_space(pad);
-        let font = heavy(size);
-        // Songs mostly in Arabic (or another right-to-left script) align to the right.
-        let texts: Vec<&str> = if l.synced.is_empty() {
-            l.plain.iter().map(|s| s.as_str()).collect()
-        } else {
-            l.synced.iter().map(|(_, s)| s.as_str()).collect()
-        };
-        let words: Vec<&&str> = texts.iter().filter(|t| !t.trim().is_empty()).collect();
-        let rtl = !words.is_empty() && words.iter().filter(|t| crate::ui::bidi::is_rtl(t)).count() * 2 > words.len();
-        // Lays a line out as rows; returns the rows and the line's bounding rect.
-        let place = |ui: &mut Ui, text: &str, col: Color32| -> (Vec<(Pos2, Arc<Galley>)>, Rect) {
-            let gs: Vec<Arc<Galley>> = if crate::ui::bidi::has_rtl(text) {
-                rtl_rows(ui, text, &font, w, 4)
-                    .into_iter()
-                    .map(|r| ui.painter().layout_job(crate::ui::bidi::job(&r, font.clone(), col)))
-                    .collect()
-            } else {
-                vec![wrap_galley(ui, text, font.clone(), col, w, 4)]
-            };
-            let h: f32 = gs.iter().map(|g| g.size().y).sum();
-            let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-            let mut y = r.top();
-            let mut bounds = Rect::NOTHING;
-            let mut out = Vec::new();
-            for g in gs {
-                let gw = g.size().x;
-                let x = if align_center {
-                    r.center().x - gw / 2.0
-                } else if rtl {
-                    r.right() - gw
-                } else {
-                    r.left()
-                };
-                let gr = Rect::from_min_size(pos2(x, y), g.size());
-                bounds = bounds.union(gr);
-                y += g.size().y;
-                out.push((gr.min, g));
-            }
-            (out, bounds)
-        };
-        if l.synced.is_empty() {
-            for line in &l.plain {
-                if line.is_empty() {
-                    ui.add_space(size * 0.8);
-                    continue;
-                }
-                let (rows, _) = place(ui, line, TEXT);
-                for (p, g) in rows {
-                    ui.painter().galley(p, g, TEXT);
-                }
-                ui.add_space(size * 0.45);
-            }
-            ui.add_space(20.0);
-            ui.label(egui::RichText::new("These lyrics aren't time-synced.").font(body(12.0)).color(DIMMER));
-        } else {
-            let pos = self.pb.position_now() + 250;
-            let cur = l.synced.iter().rposition(|(t, _)| *t <= pos);
-            for (i, (t, line)) in l.synced.iter().enumerate() {
-                let text = if line.is_empty() { "♪" } else { line.as_str() };
-                let past = cur.is_some_and(|c| i < c);
-                let now = cur == Some(i);
-                // Laid out with the placeholder colour so the paint colour below applies.
-                let (rows, r) = place(ui, text, Color32::PLACEHOLDER);
-                let resp = ui
-                    .interact(r.expand(4.0), Id::unique(("lyric", i)), Sense::click())
-                    .on_hover_cursor(CursorIcon::PointingHand);
-                let keep = if now {
-                    1.0
-                } else if resp.hovered() {
-                    200.0 / 255.0
-                } else if past {
-                    95.0 / 255.0
-                } else {
-                    60.0 / 255.0
-                };
-                // Dim lines are solid colours mixed with what's behind them: see-through glyphs
-                // would darken wherever joined letters overlap.
-                let col = if now { TEXT } else { lerp_color(backdrop.at(r.center()), Color32::WHITE, keep) };
-                for (p, g) in rows {
-                    ui.painter().galley(p, g, col);
-                }
-                if resp.clicked() {
-                    self.acts.push(Act::Cmd(Cmd::Seek(*t)));
-                }
-                if now && self.lyrics_line != Some(i) {
-                    self.lyrics_line = Some(i);
-                    ui.scroll_to_rect(r, Some(egui::Align::Center));
-                }
-                ui.add_space(size * 0.5);
-            }
-        }
-        ui.add_space(pad);
-        let layout = egui::Layout::top_down(if align_center {
-            egui::Align::Center
-        } else if rtl {
-            egui::Align::Max
-        } else {
-            egui::Align::Min
-        });
-        ui.with_layout(layout, |ui| ui.label(egui::RichText::new("Lyrics from LRCLIB").font(body(11.5)).color(DIMMER)));
-        ui.add_space(24.0);
     }
 
     pub(crate) fn page_lyrics(&mut self, ui: &mut Ui) {
@@ -162,8 +32,13 @@ impl App {
                 line_galley(ui, &format!("{}  ·  {}", t.name, t.artist_line()), semi(15.0), DIM, ui.available_width());
             let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
             ui.painter().galley(r.min, g, DIM);
+            ui.add_space(6.0);
         }
-        self.lyrics_lines(ui, 30.0, false, Backdrop::Flat(BG));
+        // The rest of the page, exactly: the sheet scrolls itself.
+        let h = (ui.clip_rect().bottom() - ui.cursor().top() - 60.0).max(240.0);
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+        self.lyrics_sheet(ui, r, 30.0, Backdrop::Flat(BG), true);
+        self.lyrics_credit(ui, pos2(r.left(), r.bottom() + 8.0));
     }
 
     /// The palette on screen right now (mid-crossfade counts as the newer one once past half).
@@ -174,16 +49,16 @@ impl App {
         }
     }
 
-    /// Full-screen now playing: cover, controls and lyrics over a drifting gradient of the art's colours.
+    /// Full-screen now playing: cover, controls and lyrics over a drifting gradient of the art's
+    /// colours. With the pointer at rest, or outside the window, only the song and lyrics stay.
     pub(crate) fn immersive_view(&mut self, ui: &mut Ui) {
         let full = ui.max_rect();
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
-        if ctx.input(|i| i.pointer.delta() != Vec2::ZERO || i.pointer.any_pressed()) || self.pointer_at == 0.0 {
-            self.pointer_at = now;
-        }
-        // (Previews keep the controls up so they show in screenshots.)
-        let idle = now - self.pointer_at > 2.5 && std::env::var("RESONA_PREVIEW").is_err();
+        self.rest.update(&ctx, now, self.pb.volume);
+        let live = !self.rest.asleep;
+        // 0 with the controls up, 1 with them gone.
+        let rest = self.rest.away.x;
         // In a window, the top strip moves it (buttons drawn later take their clicks).
         if !self.fullscreen {
             let strip = Rect::from_min_max(full.min, pos2(full.right(), full.top() + 84.0));
@@ -194,12 +69,6 @@ impl App {
             } else if drag.drag_started_by(egui::PointerButton::Primary) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
             }
-        }
-        let chrome = if idle { 0.0 } else { 1.0 };
-        if idle {
-            ctx.set_cursor_icon(CursorIcon::None);
-        } else {
-            ctx.request_repaint_after(Duration::from_millis(2600));
         }
         if self.pb.playing {
             ctx.request_repaint_after(Duration::from_millis(120));
@@ -240,27 +109,20 @@ impl App {
             (
                 Rect::from_min_max(full.min, pos2(split, full.bottom())),
                 Some(Rect::from_min_max(
-                    pos2(split + 20.0, full.top() + 90.0),
-                    pos2(full.right() - 90.0, full.bottom() - 70.0),
+                    pos2(split + 20.0, full.top() + 56.0),
+                    pos2(full.right() - 80.0, full.bottom() - 64.0),
                 )),
             )
         } else {
             (full, None)
         };
 
-        // Playing from.
-        if let Some(k) = self.pb.context.clone() {
-            let title = self.context_title(&k);
-            if !title.is_empty() {
-                let g = spaced(ui, "PLAYING FROM", semi(11.0), Color32::from_white_alpha(150), 1.8);
-                p.galley(full.min + vec2(48.0, 40.0), g, Color32::WHITE);
-                p.text(full.min + vec2(48.0, 58.0), Align2::LEFT_TOP, title, semi(15.0), TEXT);
-            }
-        }
-
-        // Cover, title, progress, controls; centred in the left part.
-        let cw = (left.width() * 0.62).min(full.height() * 0.48).min(560.0).max(160.0);
-        let block_h = cw + 230.0;
+        // Cover, title, progress, controls; centred in the left part. Without the controls the
+        // cover grows into their place.
+        let size =
+            |share: f32, high: f32, most: f32| (left.width() * share).min(full.height() * high).min(most).max(160.0);
+        let cw = egui::lerp(size(0.62, 0.46, 520.0)..=size(0.70, 0.56, 560.0), rest);
+        let block_h = cw + egui::lerp(230.0..=104.0, rest);
         let cx = left.center().x;
         let top = full.center().y - block_h / 2.0;
         let cover = Rect::from_min_size(pos2(cx - cw / 2.0, top), vec2(cw, cw));
@@ -268,7 +130,7 @@ impl App {
             egui::epaint::Shadow { offset: [0, 18], blur: 60, spread: 0, color: Color32::from_black_alpha(140) }
                 .as_shape(cover, 12),
         );
-        art(ui, cover, track.as_ref().and_then(|t| t.image(640)).as_deref(), 12, ic::NOTE);
+        art_for(ui, cover, track.as_ref().and_then(|t| t.image(640)).as_deref(), 12, ic::NOTE, 560.0);
         let mut y = cover.bottom() + 30.0;
         let maxw = (cw + 120.0).min(left.width() - 60.0);
         match &track {
@@ -285,11 +147,49 @@ impl App {
                 y += 64.0;
             }
         }
+
+        if let Some(r) = right {
+            // Larger in larger windows, in even steps so letters aren't redrawn while resizing.
+            let size = (full.height() * 0.046).min(r.width() * 0.085).clamp(24.0, 54.0);
+            let size = (size / 2.0).round() * 2.0;
+            self.lyrics_sheet(ui, r, size, backdrop, live);
+            let held = self.lyrics_credit(ui, pos2(r.left(), full.bottom() - 46.0));
+            self.rest.held |= held;
+        }
+
+        // Everything below fades and sinks away at rest.
+        if rest < 0.99 {
+            let sink = 24.0 * rest;
+            ui.scope_builder(egui::UiBuilder::new().max_rect(full), |ui| {
+                if !live {
+                    ui.disable();
+                }
+                ui.set_opacity(1.0 - smooth(rest));
+                self.fs_transport(ui, pos2(cx, y + sink), (cw, left.width()), &track, backdrop);
+                self.fs_corners(ui, full.translate(vec2(0.0, sink)), cover, &track);
+            });
+        }
+    }
+
+    /// Progress, then the transport row with the volume button at its end.
+    fn fs_transport(
+        &mut self,
+        ui: &mut Ui,
+        at: Pos2,
+        (cover_w, room): (f32, f32),
+        track: &Option<Track>,
+        backdrop: Backdrop,
+    ) {
+        let cx = at.x;
+        // Wide enough for the buttons, however small the cover is.
+        let w = cover_w.max(380.0).min(room - 40.0);
+        let (l, r) = (cx - w / 2.0, cx + w / 2.0);
         let dur = track.as_ref().map(|t| t.duration_ms).unwrap_or(0);
         let frac = if dur > 0 { self.pb.position_now() as f32 / dur as f32 } else { 0.0 };
         let shown = self.seek_drag.unwrap_or(frac);
-        let bar = Rect::from_min_max(pos2(cover.left(), y - 8.0), pos2(cover.right(), y + 8.0));
+        let bar = Rect::from_min_max(pos2(l, at.y - 8.0), pos2(r, at.y + 8.0));
         let (sresp, sf) = slider(ui, bar, shown, Id::unique("fs-seek"), false);
+        self.rest.held |= sresp.hovered() || sresp.dragged();
         if dur > 0 {
             if let Some(f) = sf {
                 self.seek_drag = Some(f);
@@ -301,49 +201,39 @@ impl App {
             }
         }
         let tcol = Color32::from_white_alpha(160);
-        p.text(
-            pos2(cover.left(), y + 14.0),
-            Align2::LEFT_TOP,
-            model::fmt_ms((shown * dur as f32) as u64),
-            semi(11.5),
-            tcol,
-        );
-        p.text(pos2(cover.right(), y + 14.0), Align2::RIGHT_TOP, model::fmt_ms(dur), semi(11.5), tcol);
-        y += 66.0;
+        let clock = |ui: &Ui, x: f32, a: Align2, ms: u64| {
+            ui.painter().text(pos2(x, at.y + 14.0), a, model::fmt_ms(ms), semi(11.5), tcol)
+        };
+        clock(ui, l, Align2::LEFT_TOP, (shown * dur as f32) as u64);
+        let end = clock(ui, r, Align2::RIGHT_TOP, dur);
 
-        let ctl = |ui: &mut Ui, x: f32, glyph: &str, on: Option<bool>, tip: &str, id: &str| -> Response {
-            let r = Rect::from_center_size(pos2(x, y), vec2(40.0, 40.0));
+        let y = at.y + 66.0;
+        // The volume button sits under the song's length; the others close up if that's tight.
+        let vx = end.center().x;
+        let step = ((vx - cx - 46.0) / 130.0).clamp(0.6, 1.0);
+        let mut held = false;
+        let mut ctl = |ui: &mut Ui, dx: f32, glyph: &str, on: Option<bool>, tip: &str, id: &str| -> bool {
+            let c = pos2(cx + dx * step, y);
             let resp = ui
-                .interact(r, Id::unique(id), Sense::click())
+                .interact(Rect::from_center_size(c, vec2(40.0, 40.0)), Id::unique(id), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand)
                 .on_hover_text(tip);
             let lit = on.unwrap_or(true) || resp.hovered();
-            ui.painter().text(
-                r.center(),
-                Align2::CENTER_CENTER,
-                glyph,
-                icon(17.0),
-                if lit { TEXT } else { Color32::from_white_alpha(120) },
-            );
+            let col = if lit { TEXT } else { Color32::from_white_alpha(120) };
+            ui.painter().text(c, Align2::CENTER_CENTER, glyph, icon(17.0), col);
             if on == Some(true) {
-                ui.painter().circle_filled(pos2(x, y + 17.0), 2.0, ACCENT_HOT);
+                ui.painter().circle_filled(c + vec2(0.0, 17.0), 2.0, ACCENT_HOT);
             }
-            resp
+            held |= resp.hovered();
+            resp.clicked()
         };
-        if ctl(ui, cx - 130.0, ic::SHUFFLE, Some(self.pb.shuffle), "Shuffle", "fs-shuffle").clicked() {
+        if ctl(ui, -130.0, ic::SHUFFLE, Some(self.pb.shuffle), "Shuffle", "fs-shuffle") {
             self.acts.push(Act::Cmd(Cmd::Shuffle(!self.pb.shuffle)));
         }
-        if ctl(ui, cx - 66.0, ic::PREV, None, "Previous", "fs-prev").clicked() {
+        if ctl(ui, -66.0, ic::PREV, None, "Previous", "fs-prev") {
             self.acts.push(Act::Cmd(Cmd::Prev));
         }
-        let pr = Rect::from_center_size(pos2(cx, y), vec2(62.0, 62.0));
-        let presp = ui.interact(pr, Id::unique("fs-play"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        p.circle_filled(pr.center(), if presp.hovered() { 32.0 } else { 31.0 }, Color32::WHITE);
-        play_glyph(&p, pr.center(), 15.0, self.pb.playing, BG);
-        if presp.clicked() {
-            self.acts.push(Act::Cmd(Cmd::TogglePause));
-        }
-        if ctl(ui, cx + 66.0, ic::NEXT, None, "Next", "fs-next").clicked() {
+        if ctl(ui, 66.0, ic::NEXT, None, "Next", "fs-next") {
             self.acts.push(Act::Cmd(Cmd::Next));
         }
         let (rg, rtip, next_r) = match self.pb.repeat {
@@ -351,65 +241,195 @@ impl App {
             Repeat::All => (ic::REPEAT_ALL, "Enable repeat one", Repeat::One),
             Repeat::One => (ic::REPEAT_ONE, "Disable repeat", Repeat::Off),
         };
-        if ctl(ui, cx + 130.0, rg, Some(self.pb.repeat != Repeat::Off), rtip, "fs-repeat").clicked() {
+        if ctl(ui, 130.0, rg, Some(self.pb.repeat != Repeat::Off), rtip, "fs-repeat") {
             self.acts.push(Act::Cmd(Cmd::Repeat(next_r)));
         }
+        let pr = Rect::from_center_size(pos2(cx, y), vec2(62.0, 62.0));
+        let presp = ui.interact(pr, Id::unique("fs-play"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        ui.painter().circle_filled(pr.center(), if presp.hovered() { 32.0 } else { 31.0 }, Color32::WHITE);
+        play_glyph(ui.painter(), pr.center(), 15.0, self.pb.playing, BG);
+        if presp.clicked() {
+            self.acts.push(Act::Cmd(Cmd::TogglePause));
+        }
+        self.rest.held |= held || presp.hovered();
+        self.rising_volume(ui, pos2(vx, y), backdrop);
+    }
 
-        // Lyrics column.
-        if let Some(r) = right {
-            ui.scope_builder(egui::UiBuilder::new().max_rect(r), |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("fs-lyrics")
-                    .auto_shrink([false, false])
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| self.lyrics_lines(ui, 34.0, false, backdrop));
-            });
+    /// A mute button centred on `at`; pointing at it raises a slider above it. The wheel works on
+    /// both.
+    fn rising_volume(&mut self, ui: &mut Ui, at: Pos2, backdrop: Backdrop) {
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|i| i.time);
+        let btn = Rect::from_center_size(at, vec2(40.0, 40.0));
+        let panel = Rect::from_min_max(pos2(at.x - 23.0, btn.top() - 180.0), pos2(at.x + 23.0, btn.top() - 2.0));
+        // Once open it stays while the pointer is anywhere around the two.
+        let near = if self.rest.volume_open { btn.union(panel).expand(14.0) } else { btn };
+        let over = ui.is_enabled() && ctx.pointer_hover_pos().is_some_and(|p| near.contains(p));
+        let dragging = ctx.is_being_dragged(Id::unique("fs-vol"));
+        self.rest.volume_open = over || dragging || now < self.rest.volume_until;
+        self.rest.held |= over || dragging;
+        if now < self.rest.volume_until {
+            ctx.request_repaint_after(Duration::from_secs_f64(self.rest.volume_until - now));
+        }
+        let open = ctx.animate_bool_with_time(Id::unique("fs-vol-open"), self.rest.volume_open, 0.16);
+
+        if open > 0.0 {
+            let up = smooth(open);
+            let opacity = ui.opacity();
+            let panel = panel.translate(vec2(0.0, 10.0 * (1.0 - up)));
+            let fill = lerp_color(backdrop.at(panel.center()), Color32::BLACK, 0.35);
+            let slot = Rect::from_min_max(panel.min + vec2(0.0, 36.0), panel.max - vec2(0.0, 12.0));
+            let resp = ui
+                .interact(slot.expand2(vec2(0.0, 6.0)), Id::unique("fs-vol"), Sense::click_and_drag())
+                .on_hover_cursor(CursorIcon::PointingHand);
+            if resp.is_pointer_button_down_on() || resp.dragged() {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    self.set_volume((slot.bottom() - p.y) / slot.height());
+                }
+            }
+            ui.set_opacity(opacity * up);
+            let v = self.pb.volume.clamp(0.0, 1.0);
+            let p = ui.painter();
+            p.rect_filled(panel, 12, fill);
+            p.rect_stroke(panel, 12, Stroke::new(1.0, Color32::from_white_alpha(34)), egui::StrokeKind::Inside);
+            let pct = format!("{}%", (v * 100.0).round());
+            p.text(pos2(at.x, panel.top() + 18.0), Align2::CENTER_CENTER, pct, semi(11.5), TEXT);
+            let track = Rect::from_center_size(slot.center(), vec2(4.0, slot.height()));
+            p.rect_filled(track, 2, Color32::from_white_alpha(60));
+            let knob = pos2(at.x, egui::lerp(slot.bottom()..=slot.top(), v));
+            p.rect_filled(Rect::from_min_max(pos2(track.left(), knob.y), track.max), 2, Color32::WHITE);
+            p.circle_filled(knob, if resp.hovered() || dragging { 7.0 } else { 6.0 }, Color32::WHITE);
+            ui.set_opacity(opacity);
         }
 
-        // Corner buttons, hidden while the pointer rests.
-        if chrome > 0.0 {
-            let cy = full.top() + 40.0;
-            let mut x = full.right() - 40.0;
-            if !self.fullscreen {
-                window_buttons(ui, full.right() - 14.0, cy, Color32::from_white_alpha(36));
-                x = full.right() - 14.0 - 3.0 * 42.0 - 34.0;
+        let resp = ui.interact(btn, Id::unique("fs-mute"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        let col = if resp.hovered() || self.rest.volume_open { TEXT } else { Color32::from_white_alpha(190) };
+        ui.painter().text(at, Align2::CENTER_CENTER, volume_glyph(self.pb.volume), icon(17.0), col);
+        if resp.clicked() {
+            self.run_action(Action::Mute);
+        }
+        let wheel = if over { ctx.input(|i| i.smooth_scroll_delta.y) } else { 0.0 };
+        if wheel != 0.0 {
+            self.set_volume(self.pb.volume + wheel / 600.0);
+        }
+    }
+
+    /// What's playing from where, and the buttons in the top corner.
+    fn fs_corners(&mut self, ui: &mut Ui, full: Rect, cover: Rect, track: &Option<Track>) {
+        if let Some(k) = self.pb.context.clone().filter(|_| track.is_some()) {
+            let title = self.context_title(&k);
+            // (In a small window the cover needs the room.)
+            let right = full.left() + 60.0 + text_width(ui, &title, semi(15.0)).max(100.0);
+            let free = cover.top() > full.top() + 84.0 || cover.left() > right;
+            if !title.is_empty() && free {
+                let g = spaced(ui, "PLAYING FROM", semi(11.0), Color32::from_white_alpha(150), 1.8);
+                ui.painter().galley(full.min + vec2(48.0, 40.0), g, Color32::WHITE);
+                ui.painter().text(full.min + vec2(48.0, 58.0), Align2::LEFT_TOP, title, semi(15.0), TEXT);
             }
-            let btn = |ui: &mut Ui, x: f32, glyph: &str, on: bool, tip: &str, id: &str| -> Response {
-                let r = Rect::from_center_size(pos2(x, cy), vec2(40.0, 40.0));
-                let resp = ui
-                    .interact(r, Id::unique(id), Sense::click())
-                    .on_hover_cursor(CursorIcon::PointingHand)
-                    .on_hover_text(tip);
-                ui.painter().rect_filled(
-                    r,
-                    20,
-                    if resp.hovered() { Color32::from_white_alpha(40) } else { Color32::from_white_alpha(16) },
-                );
-                ui.painter().text(
-                    r.center(),
-                    Align2::CENTER_CENTER,
-                    glyph,
-                    icon(14.0),
-                    if on { ACCENT_HOT } else { TEXT },
-                );
-                resp
-            };
-            if btn(ui, x, ic::DOWN, false, "Close now playing (Esc)", "fs-close").clicked() {
-                self.acts.push(Act::Immersive(false));
+        }
+        let cy = full.top() + 40.0;
+        let mut x = full.right() - 40.0;
+        if !self.fullscreen {
+            window_buttons(ui, full.right() - 14.0, cy, Color32::from_white_alpha(36));
+            x = full.right() - 14.0 - 3.0 * 42.0 - 34.0;
+        }
+        let mut held = false;
+        let mut btn = |ui: &mut Ui, x: f32, glyph: &str, on: bool, tip: &str, id: &str| -> bool {
+            let r = Rect::from_center_size(pos2(x, cy), vec2(40.0, 40.0));
+            let resp = ui
+                .interact(r, Id::unique(id), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(tip);
+            ui.painter().rect_filled(r, 20, Color32::from_white_alpha(if resp.hovered() { 40 } else { 16 }));
+            let col = if on { ACCENT_HOT } else { TEXT };
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, glyph, icon(14.0), col);
+            held |= resp.hovered();
+            resp.clicked()
+        };
+        if btn(ui, x, ic::DOWN, false, "Close now playing (Esc)", "fs-close") {
+            self.acts.push(Act::Immersive(false));
+        }
+        let (g, tip) = if self.fullscreen {
+            (ic::EXIT_FULLSCREEN, "Exit full screen (F11)")
+        } else {
+            (ic::FULLSCREEN, "Full screen (F11)")
+        };
+        if btn(ui, x - 50.0, g, false, tip, "fs-full") {
+            self.acts.push(Act::Fullscreen(!self.fullscreen));
+        }
+        let tip = if self.immersive_lyrics { "Hide lyrics" } else { "Show lyrics" };
+        if btn(ui, x - 100.0, ic::LYRICS, self.immersive_lyrics, tip, "fs-lyrics") {
+            self.immersive_lyrics = !self.immersive_lyrics;
+        }
+        self.rest.held |= held;
+    }
+}
+
+/// When the full-screen controls are up. They leave once the pointer has been still for a second
+/// (leaving the window counts as still), and come back when it moves.
+#[derive(Default)]
+pub(crate) struct Rest {
+    pub(crate) asleep: bool,
+    /// 0 with the controls up, 1 with them gone.
+    pub(crate) away: Spring,
+    /// The pointer is on a control, or drags one: they stay. Set while drawing, for the next frame.
+    pub(crate) held: bool,
+    /// When the pointer last moved, and where it stopped.
+    moved_at: f64,
+    stopped: Option<Pos2>,
+    drawn_at: f64,
+    volume: Option<f32>,
+    volume_open: bool,
+    /// The volume panel shows itself until then, after a change by keyboard.
+    volume_until: f64,
+}
+
+impl Rest {
+    const AFTER: f64 = 1.0;
+
+    fn update(&mut self, ctx: &egui::Context, now: f64, volume: f32) {
+        // Opened just now, or again after a while: start with the controls up.
+        let opened = self.volume.is_none() || now - self.drawn_at > 1.0;
+        let dt = (now - self.drawn_at) as f32;
+        self.drawn_at = now;
+        let (pos, moved, down) =
+            ctx.input(|i| (i.pointer.hover_pos(), i.pointer.delta() != Vec2::ZERO, i.pointer.any_down()));
+        let woken = if self.asleep {
+            // Not by a nudge of the table.
+            down || match (self.stopped, pos) {
+                (Some(a), Some(b)) => a.distance(b) >= 3.0,
+                (None, p) => p.is_some(),
+                _ => false,
             }
-            let (g, tip) = if self.fullscreen {
-                (ic::EXIT_FULLSCREEN, "Exit full screen (F11)")
-            } else {
-                (ic::FULLSCREEN, "Full screen (F11)")
-            };
-            if btn(ui, x - 50.0, g, false, tip, "fs-full").clicked() {
-                self.acts.push(Act::Fullscreen(!self.fullscreen));
-            }
-            let tip = if self.immersive_lyrics { "Hide lyrics" } else { "Show lyrics" };
-            if btn(ui, x - 100.0, ic::LYRICS, self.immersive_lyrics, tip, "fs-lyrics").clicked() {
-                self.immersive_lyrics = !self.immersive_lyrics;
-                self.lyrics_line = None;
-            }
+        } else {
+            moved || down || std::mem::take(&mut self.held)
+        };
+        // A volume change (by shortcut, say) brings the controls up too, to show the new level.
+        let louder = self.volume.is_some_and(|v| v != volume);
+        self.volume = Some(volume);
+        if louder && !opened {
+            self.volume_until = now + 1.2;
+        }
+        if opened || woken || louder {
+            self.moved_at = now;
+        }
+        // (Previews keep the controls up so they show in screenshots, unless asked not to.)
+        let stay = std::env::var("RESONA_PREVIEW").is_ok() && std::env::var("RESONA_PREVIEW_IDLE").is_err();
+        let asleep = !stay && now - self.moved_at > Self::AFTER;
+        if asleep && !self.asleep {
+            self.stopped = pos;
+        }
+        self.asleep = asleep;
+        if opened {
+            self.away = Spring::at(asleep as u8 as f32);
+        }
+        if self.away.pull(asleep as u8 as f32, 260.0, 32.0, dt.clamp(0.0, 0.1)) {
+            ctx.request_repaint();
+        }
+        if asleep {
+            ctx.set_cursor_icon(CursorIcon::None);
+        } else {
+            ctx.request_repaint_after(Duration::from_secs_f64((Self::AFTER + 0.02 - (now - self.moved_at)).max(0.02)));
         }
     }
 }

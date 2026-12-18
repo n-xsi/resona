@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.5.3
+
+- **New full-screen lyrics.** Large bold lines that fill in as they're sung, while the others
+  dim and blur with distance. A second singer is on the other side, backing vocals sit
+  under their line, and dots count down long pauses. Scroll to look around, click a line to jump
+  to it. The Lyrics page has them too.
+- **Word-by-word lyrics from more places.** Resona asks LRCLIB and Unison at once (and Spotify, if
+  you connect its home page), keeps the most detailed lyrics and says where they're from.
+- **Full-screen controls get out of the way.** A second after the mouse rests or leaves the
+  window, they fade out and the cover grows into their place. Move the mouse to bring them back.
+- **Volume in the full-screen player.** Point at the speaker button next to repeat and a slider
+  rises above it. Scroll to change the volume, click to mute. Changing it with the keyboard
+  shows the new level.
+- **Artist banners.** Artist pages open with the artist's banner across the top, melting into the
+  page, with their monthly listeners and followers. Without a banner, their photo's colours are
+  used.
+- **Spotify's own shelves on Home.** Daily Mix, Discover Weekly, Release Radar and the rest, in
+  Spotify's order, and their playlists open and play in Resona. Shelves on Home scroll sideways.
+- **Connecting Spotify's home page** is what brings its shelves, banners and lyrics, and is up to
+  you: Home offers it, and it's under **Settings → Account**. It's a second sign-in, made the way
+  Spotify's desktop app does. Spotify doesn't support that for other apps, so it can stop
+  working, and Spotify could act against accounts that use it. Everything else works without it.
+- **Edit your playlists.** Right-click a song in a playlist of yours (or a collaborative one) to
+  move it or remove it, or drag songs to reorder them.
+- **Add to playlist**, and **Copy link**, when you right-click a song in any playlist, album,
+  artist page or search result.
+- **Bold Arabic, Chinese, Japanese and Korean** in titles and lyrics on Windows, which used to
+  show them in regular weight.
+
 ## 0.5.2
 
 - **Play buttons on cards always play.** On touchpads (seen on Hyprland) the button could flicker

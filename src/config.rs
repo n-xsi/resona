@@ -31,6 +31,8 @@ pub struct Settings {
     pub updates_ask_first: bool,
     /// After a song played on its own, keep playing similar songs.
     pub radio: bool,
+    /// Home offers to connect Spotify's own home page (until "Not now").
+    pub offer_connect: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +68,7 @@ impl Default for Settings {
             updates: UpdateMode::Notify,
             updates_ask_first: true,
             radio: true,
+            offer_connect: true,
         }
     }
 }
@@ -147,6 +150,20 @@ pub fn save_json<T: Serialize>(key: &str, value: &T) {
 pub fn load_json<T: DeserializeOwned>(key: &str) -> Option<T> {
     let bytes = std::fs::read(json_dir().join(format!("{}.json", safe_key(key)))).ok()?;
     serde_json::from_slice(&bytes).ok()
+}
+
+/// Like `save_json`, but the entry keeps its age: for adding to it without making it fresh.
+pub fn update_json<T: Serialize>(key: &str, value: &T) {
+    let path = json_dir().join(format!("{}.json", safe_key(key)));
+    let when = std::fs::metadata(&path).and_then(|m| m.modified());
+    save_json(key, value);
+    if let (Ok(t), Ok(f)) = (when, std::fs::File::options().write(true).open(&path)) {
+        let _ = f.set_modified(t);
+    }
+}
+
+pub fn remove_json(key: &str) {
+    let _ = std::fs::remove_file(json_dir().join(format!("{}.json", safe_key(key))));
 }
 
 /// Age of a cached JSON entry.

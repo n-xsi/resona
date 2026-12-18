@@ -132,14 +132,8 @@ impl App {
         let now = slot == Slot::Now;
         let mut x = rect.left() + 10.0;
 
-        // Drag handle: two columns of dots.
         if drag {
-            let col = if hov { DIM } else { DIMMER };
-            for cx in [x + 3.0, x + 9.0] {
-                for dy in [-6.0, 0.0, 6.0] {
-                    ui.painter().circle_filled(pos2(cx, cy + dy), 1.6, col);
-                }
-            }
+            drag_dots(ui.painter(), pos2(x + 6.0, cy), if hov { DIM } else { DIMMER });
         }
         x += 20.0;
         let nc = pos2(x + 10.0, cy);

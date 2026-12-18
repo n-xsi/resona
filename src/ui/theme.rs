@@ -126,6 +126,8 @@ struct Faces {
     text: Vec<String>,
     /// Wider script coverage for titles in other languages.
     fallback: Vec<String>,
+    /// The same in bold, where it's installed.
+    fallback_bold: Vec<String>,
     semibold: Option<String>,
     bold: Option<String>,
     icons: Option<String>,
@@ -145,6 +147,16 @@ fn windows_faces(defs: &mut FontDefinitions) -> Faces {
             load("kr", "malgun.ttf"),
             load("zh", "msyh.ttc"),
             load("ar", "arial.ttf"),
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    f.fallback_bold.extend(
+        [
+            load("jp-bold", "YuGothB.ttc"),
+            load("kr-bold", "malgunbd.ttf"),
+            load("zh-bold", "msyhbd.ttc"),
+            load("ar-bold", "arialbd.ttf"),
         ]
         .into_iter()
         .flatten(),
@@ -228,14 +240,14 @@ pub fn install_fonts(ctx: &egui::Context) {
     prop.extend(faces.fallback.iter().cloned());
     let prop_list = prop.clone();
 
-    let with_head = |head: &Option<String>| {
-        let mut v: Vec<String> = head.iter().cloned().collect();
+    let with_head = |head: &Option<String>, then: &[String]| {
+        let mut v: Vec<String> = head.iter().chain(then).cloned().collect();
         v.extend(prop_list.iter().cloned());
         v
     };
-    defs.families.insert(semibold(), with_head(&faces.semibold));
-    defs.families.insert(bold(), with_head(&faces.bold));
-    defs.families.insert(icons(), with_head(&faces.icons));
+    defs.families.insert(semibold(), with_head(&faces.semibold, &[]));
+    defs.families.insert(bold(), with_head(&faces.bold, &faces.fallback_bold));
+    defs.families.insert(icons(), with_head(&faces.icons, &[]));
 
     ctx.set_fonts(defs);
 }

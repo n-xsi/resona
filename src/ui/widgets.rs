@@ -144,11 +144,16 @@ pub(crate) fn paint_texture(ui: &Ui, rect: Rect, tex: egui::load::SizedTexture, 
 
 /// Cover art with a placeholder underneath while it loads.
 pub(crate) fn art(ui: &Ui, rect: Rect, url: Option<&str>, r: u8, glyph: &str) {
+    art_for(ui, rect, url, r, glyph, rect.width());
+}
+
+/// Like `art`, for a rect that grows and shrinks: the picture is loaded once, for `points` wide.
+pub(crate) fn art_for(ui: &Ui, rect: Rect, url: Option<&str>, r: u8, glyph: &str, points: f32) {
     if !ui.is_rect_visible(rect) {
         return;
     }
-    let rect = snap(ui, rect);
-    let tex = url.and_then(|u| art_texture(ui, u, rect.width()));
+    let rect = if points == rect.width() { snap(ui, rect) } else { rect };
+    let tex = url.and_then(|u| art_texture(ui, u, points));
     let alpha = tex.as_ref().map(|t| t.1).unwrap_or(0.0);
     if alpha < 1.0 {
         ui.painter().rect_filled(rect, r, RAISED);
@@ -390,7 +395,7 @@ pub(crate) fn menu_row_width(ui: &Ui, content: f32) -> f32 {
 }
 
 pub(crate) fn menu_item(ui: &mut Ui, glyph: &str, label: &str) -> Response {
-    let g = ui.painter().layout_no_wrap(label.to_owned(), body(13.5), TEXT);
+    let g = line_galley(ui, label, body(13.5), TEXT, 240.0);
     let w = menu_row_width(ui, 36.0 + g.size().x + 18.0);
     ui.spacing_mut().item_spacing.y = 2.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(w, 30.0), Sense::click());
@@ -406,6 +411,24 @@ pub(crate) fn menu_item(ui: &mut Ui, glyph: &str, label: &str) -> Response {
     );
     ui.painter().galley(pos2(rect.left() + 36.0, rect.center().y - g.size().y / 2.0), g, TEXT);
     resp
+}
+
+/// A menu row that opens another menu beside it.
+pub(crate) fn sub_menu(ui: &mut Ui, glyph: &str, label: &str, add: impl FnOnce(&mut Ui)) {
+    let resp = menu_item(ui, glyph, label);
+    let open = egui::containers::menu::SubMenu::new().show(ui, &resp, add).is_some();
+    let arrow = Rect::from_center_size(resp.rect.right_center() - vec2(10.0, 0.0), vec2(12.0, 14.0));
+    let col = if open { TEXT } else { DIM };
+    ui.painter().add(egui::containers::menu::SubMenuButton::arrow_shape(arrow, col));
+}
+
+/// Two columns of dots: the handle of a row that can be dragged.
+pub(crate) fn drag_dots(p: &Painter, c: Pos2, col: Color32) {
+    for dx in [-3.0, 3.0] {
+        for dy in [-6.0, 0.0, 6.0] {
+            p.circle_filled(c + vec2(dx, dy), 1.6, col);
+        }
+    }
 }
 
 /// Rounded pill text field with a search glyph.

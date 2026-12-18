@@ -71,6 +71,8 @@ pub(crate) struct Backend {
     pub(crate) play_at: u64,
     /// Spotify's recently played list was merged into the history this run.
     pub(crate) history_synced: bool,
+    /// Playlist changes, made one after another by `Api::edit_playlists`.
+    pub(crate) edits: UnboundedSender<edit::Job>,
 }
 
 /// How long before a song ends our next one is put in Spotify's queue.
@@ -102,6 +104,8 @@ impl Backend {
                 me_id: Arc::new(Mutex::new(config::load_json::<Me>("me").map(|m| m.id).unwrap_or_default())),
                 gate: Arc::new(tokio::sync::Semaphore::new(API_PARALLEL)),
                 blocked_until: Arc::new(Mutex::new(None)),
+                playlist_locks: Default::default(),
+                desktop: Desktop::load(),
                 tx,
                 ctx,
             },
@@ -134,6 +138,7 @@ impl Backend {
             heard: false,
             play_at: 0,
             history_synced: false,
+            edits: unbounded_channel().0,
         }
     }
 
@@ -164,6 +169,9 @@ impl Backend {
     }
 
     pub(crate) async fn run(mut self, mut rx: UnboundedReceiver<Cmd>) {
+        let (edits, jobs) = unbounded_channel();
+        self.edits = edits;
+        tokio::spawn(self.api.clone().edit_playlists(jobs));
         self.emit(Ev::Settings(self.settings.clone()));
         self.startup().await;
         let mut tick = tokio::time::interval(Duration::from_secs(3));
@@ -212,6 +220,10 @@ impl Backend {
         if let Some(h) = config::load_json::<Home>("home") {
             self.emit(Ev::Home(h));
         }
+        if self.api.desktop.connected().await {
+            self.emit(Ev::Desktop(DesktopState::On));
+        }
+        self.spawn_quiet(|a| async move { a.home_shelves().await });
         self.spawn(|a| async move { a.me().await });
         self.spawn(|a| async move { a.library().await });
         self.home_at = Some(Instant::now());
@@ -656,10 +668,37 @@ impl Backend {
         }
     }
 
+    /// Sign in for what the Web API leaves out, in the background: music keeps playing and the app
+    /// stays usable while the browser is open.
+    fn desktop_login(&self) {
+        self.emit(Ev::Desktop(DesktopState::Waiting));
+        let api = self.api.clone();
+        tokio::spawn(async move {
+            match api.desktop.sign_in().await {
+                Ok(()) => {
+                    api.emit(Ev::Desktop(DesktopState::On));
+                    if let Err(e) = api.home_shelves().await {
+                        log::warn!("{e:#}");
+                        api.emit(Ev::Toast("Connected, but Spotify's home page didn't load.".into()));
+                    }
+                }
+                Err(e) => {
+                    log::warn!("extra sign-in: {e:#}");
+                    api.emit(Ev::Desktop(DesktopState::Off));
+                    api.emit(Ev::Toast("Spotify wasn't connected.".into()));
+                }
+            }
+        });
+    }
+
     pub(crate) async fn logout(&mut self) {
         self.engine.command("pause", json!({}));
         self.engine.stop().await;
         let _ = std::fs::remove_file(web_login_path());
+        self.api.desktop.cancel().await;
+        self.api.desktop.forget().await;
+        config::remove_json("shelves");
+        self.emit(Ev::Desktop(DesktopState::Off));
         config::clear_dir(&config::json_dir());
         {
             let mut t = self.api.tok.lock().await;
@@ -1015,11 +1054,22 @@ impl Backend {
             }
             Cmd::Login => self.login().await,
             Cmd::Logout => self.logout().await,
+            Cmd::DesktopLogin => self.desktop_login(),
+            Cmd::DesktopCancel => {
+                let desktop = self.api.desktop.clone();
+                tokio::spawn(async move { desktop.cancel().await });
+            }
+            Cmd::DesktopLogout => {
+                self.api.desktop.forget().await;
+                self.emit(Ev::Desktop(DesktopState::Off));
+                tokio::task::spawn_blocking(|| config::remove_json("shelves"));
+            }
             Cmd::Home => {
                 // Opening Home again within a minute shows what's there; no refetch.
                 if self.home_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
                     self.home_at = Some(Instant::now());
                     self.spawn(|a| async move { a.home().await });
+                    self.spawn_quiet(|a| async move { a.home_shelves().await });
                 }
             }
             Cmd::Liked => self.spawn(|a| async move { a.liked().await }),
@@ -1039,6 +1089,9 @@ impl Backend {
                 });
             }
             Cmd::SetSaved(id, s) => self.spawn(move |a| async move { a.set_saved(&id, s).await }),
+            Cmd::EditPlaylist { id, title, edit } => {
+                let _ = self.edits.send(edit::Job { id, title, edit });
+            }
             Cmd::ApplySettings(s) => self.apply_settings(s).await,
             Cmd::CacheInfo => self.cache_info(),
             Cmd::ClearCache => {

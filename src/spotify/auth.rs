@@ -68,6 +68,44 @@ pub(crate) async fn browser_login(
     match got {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => Err(anyhow!("{e}")),
-        Err(_) => Err(anyhow!("Timed out waiting for the browser.")),
+        Err(_) => {
+            stop_waiting().await;
+            Err(anyhow!("Timed out waiting for the browser."))
+        }
+    }
+}
+
+/// End a `browser_login` that's waiting for the browser, by answering it without a login. Left
+/// alone it would keep the port, and the next login couldn't start.
+pub(crate) async fn stop_waiting() {
+    use tokio::io::AsyncWriteExt as _;
+    if let Ok(mut s) = tokio::net::TcpStream::connect(("127.0.0.1", 8898)).await {
+        let _ = s.write_all(b"GET /login HTTP/1.1\r\n\r\n").await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Waits for a login (without opening the browser) and cancels it, twice: the second can only
+    /// listen if the first has let go of the port.
+    #[tokio::test]
+    #[ignore = "listens on the login port"]
+    async fn a_cancelled_login_frees_the_port() {
+        for _ in 0..2 {
+            let wait = tokio::task::spawn_blocking(|| {
+                oauth_client("test", &["streaming"], false)
+                    .unwrap()
+                    .get_access_token()
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            });
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(!wait.is_finished(), "it isn't listening: {:?}", wait.await);
+            stop_waiting().await;
+            let ended = tokio::time::timeout(Duration::from_secs(3), wait).await.expect("still waiting").unwrap();
+            assert!(ended.is_err());
+        }
     }
 }

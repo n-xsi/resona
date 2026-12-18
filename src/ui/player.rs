@@ -230,55 +230,48 @@ impl App {
             self.acts.push(Act::Cmd(Cmd::Shuffle(!self.pb.shuffle)));
         }
 
-        // Volume.
-        let vy = block.top() + 102.0;
-        let v = self.pb.volume;
-        let vg = if v <= 0.001 {
-            ic::MUTE
-        } else if v < 0.33 {
-            ic::VOL1
-        } else if v < 0.66 {
-            ic::VOL2
-        } else {
-            ic::VOL3
-        };
-        let mr = Rect::from_center_size(pos2(cx - 104.0, vy), vec2(28.0, 28.0));
-        let mresp = ui.interact(mr, Id::unique("mute"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-        ui.painter().text(
-            mr.center(),
-            Align2::CENTER_CENTER,
-            vg,
-            icon(14.0),
-            if mresp.hovered() { ON_ACCENT } else { Color32::from_white_alpha(190) },
-        );
-        if mresp.on_hover_text(if v > 0.001 { "Mute" } else { "Unmute" }).clicked() {
-            if v > 0.001 {
-                self.vol_before_mute = v;
-                self.acts.push(Act::Cmd(Cmd::Volume(0.0)));
-            } else {
-                self.acts.push(Act::Cmd(Cmd::Volume(self.vol_before_mute.max(0.05))));
-            }
-        }
-        let vr = Rect::from_min_max(pos2(cx - 82.0, vy - 8.0), pos2(cx + 104.0, vy + 8.0));
-        let (vresp, vf) = slider(ui, vr, v, Id::unique("vol"), true);
-        if let Some(f) = vf {
-            if (f - self.pb.volume).abs() > 0.002 {
-                self.pb.volume = f;
-                self.acts.push(Act::Cmd(Cmd::Volume(f)));
-            }
-        }
-        let scroll = if vresp.hovered() { ui.ctx().input(|i| i.smooth_scroll_delta.y) } else { 0.0 };
-        if scroll != 0.0 {
-            let nv = (self.pb.volume + scroll / 600.0).clamp(0.0, 1.0);
-            self.pb.volume = nv;
-            self.acts.push(Act::Cmd(Cmd::Volume(nv)));
-        }
+        self.volume_control(ui, pos2(cx - 104.0, block.top() + 102.0), 186.0);
 
         if self.show_queue {
             let q = Rect::from_min_max(pos2(full.left(), card.bottom() + 18.0), full.max);
             if q.height() > 110.0 {
                 self.up_next(ui, q);
             }
+        }
+    }
+
+    /// Mute button centred on `at`, then a volume slider `w` wide that the wheel moves too. White,
+    /// for drawing on the accent colour.
+    pub(crate) fn volume_control(&mut self, ui: &mut Ui, at: Pos2, w: f32) {
+        let v = self.pb.volume;
+        let mr = Rect::from_center_size(at, vec2(28.0, 28.0));
+        let mresp = ui.interact(mr, Id::unique("mute"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        ui.painter().text(
+            mr.center(),
+            Align2::CENTER_CENTER,
+            volume_glyph(v),
+            icon(14.0),
+            if mresp.hovered() { ON_ACCENT } else { Color32::from_white_alpha(190) },
+        );
+        if mresp.on_hover_text(if v > 0.001 { "Mute" } else { "Unmute" }).clicked() {
+            self.run_action(Action::Mute);
+        }
+        let vr = Rect::from_min_size(pos2(at.x + 22.0, at.y - 8.0), vec2(w, 16.0));
+        let (vresp, vf) = slider(ui, vr, v, Id::unique("vol"), true);
+        if let Some(f) = vf {
+            self.set_volume(f);
+        }
+        let scroll = if vresp.hovered() { ui.ctx().input(|i| i.smooth_scroll_delta.y) } else { 0.0 };
+        if scroll != 0.0 {
+            self.set_volume(self.pb.volume + scroll / 600.0);
+        }
+    }
+
+    pub(crate) fn set_volume(&mut self, v: f32) {
+        let v = v.clamp(0.0, 1.0);
+        if (v - self.pb.volume).abs() > 0.002 || (v != self.pb.volume && (v == 0.0 || v == 1.0)) {
+            self.pb.volume = v;
+            self.acts.push(Act::Cmd(Cmd::Volume(v)));
         }
     }
 
@@ -478,6 +471,15 @@ impl App {
             return a.artist.name.clone();
         }
         String::new()
+    }
+}
+
+pub(crate) fn volume_glyph(v: f32) -> &'static str {
+    match v {
+        v if v <= 0.001 => ic::MUTE,
+        v if v < 0.33 => ic::VOL1,
+        v if v < 0.66 => ic::VOL2,
+        _ => ic::VOL3,
     }
 }
 

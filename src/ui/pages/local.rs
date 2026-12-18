@@ -213,7 +213,12 @@ impl App {
             .inner_margin(Margin { left: 10, right: 10, top: 8, bottom: 10 })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                self.track_list(ui, "local", &shown, ListOpts { album: true, art: true, header: true, numbers: true });
+                self.track_list(
+                    ui,
+                    "local",
+                    &shown,
+                    ListOpts { album: true, art: true, header: true, numbers: true, edit: false },
+                );
             });
     }
 }

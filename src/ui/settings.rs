@@ -87,6 +87,12 @@ impl App {
                     self.be.send(Cmd::Logout);
                 }
             });
+            let (title, desc) = match self.desktop {
+                DesktopState::On => ("Spotify's home page", "Connected: its shelves, playlists, banners and lyrics."),
+                DesktopState::Waiting => ("Spotify's home page", "Finish signing in in your browser."),
+                DesktopState::Off => ("Spotify's home page", CONNECT_INFO),
+            };
+            setting_row(ui, title, desc, |ui| self.connect_button(ui));
         });
         card(ui, "Spotify developer app", |ui| {
             setting_row(

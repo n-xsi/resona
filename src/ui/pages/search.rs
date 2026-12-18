@@ -49,7 +49,7 @@ impl App {
                     ui,
                     "search",
                     &res.tracks[..n],
-                    ListOpts { album: true, art: true, header: false, numbers: true },
+                    ListOpts { album: true, art: true, header: false, numbers: true, edit: false },
                 );
             });
         }

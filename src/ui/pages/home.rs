@@ -2,6 +2,12 @@
 
 use crate::ui::*;
 
+/// What connecting gives and what it means, for Home and Settings.
+pub(crate) const CONNECT_INFO: &str = "Connect Spotify's own home page to get its shelves and the playlists it makes \
+    for you, plus artist banners and Spotify's lyrics. This signs in the way Spotify's desktop app does, in your \
+    browser. Spotify doesn't support that for other apps: it can stop working, and Spotify could act against \
+    accounts that use it.";
+
 /// Height of a shortcut tile.
 const TILE_H: f32 = 56.0;
 const TILE_GAP: f32 = 10.0;
@@ -33,14 +39,24 @@ impl App {
             ui.add_space(40.0);
         }
 
+        // Spotify's own shelves, then Resona's for what those don't have.
+        let shelves = std::mem::take(&mut self.shelves);
+        for s in &shelves {
+            self.home_section(ui, &s.title, |app, ui| app.spotify_cards(ui, &s.title, &s.cards));
+        }
+        if shelves.is_empty() {
+            self.connect_offer(ui);
+        }
+        let has = |title: &str| shelves.iter().any(|s| s.title.eq_ignore_ascii_case(title));
+
         let recent: &[Track] = if home.recent.is_empty() { &home.top_tracks } else { &home.recent };
-        if !recent.is_empty() {
+        if !recent.is_empty() && !has("Recently played") {
             self.home_section(ui, "Recently played", |s, ui| s.track_cards(ui, "recent", recent));
         }
-        if !home.top_artists.is_empty() {
+        if !home.top_artists.is_empty() && !has("Your top artists") {
             self.home_section(ui, "Your top artists", |s, ui| s.artist_cards(ui, &home.top_artists));
         }
-        if !home.top_tracks.is_empty() && !home.recent.is_empty() {
+        if !home.top_tracks.is_empty() && !home.recent.is_empty() && !has("On repeat") {
             self.home_section(ui, "On repeat", |s, ui| s.track_cards(ui, "top", &home.top_tracks));
         }
         if !home.albums.is_empty() {
@@ -49,17 +65,56 @@ impl App {
         if !home.all_time.is_empty() {
             self.home_section(ui, "All-time favorites", |s, ui| s.track_cards(ui, "alltime", &home.all_time));
         }
-        if self.library.len() > 1 {
+        if self.library.len() > 1 && !has("Your playlists") {
             let pls: Vec<Playlist> = self.library.iter().take(16).cloned().collect();
             self.home_section(ui, "Your playlists", |s, ui| s.playlist_cards(ui, &pls));
         }
+        self.shelves = shelves;
         self.home = Some(home);
+    }
+
+    /// Offer Spotify's own shelves, until they're connected or turned down.
+    fn connect_offer(&mut self, ui: &mut Ui) {
+        if self.desktop == DesktopState::On || (self.desktop == DesktopState::Off && !self.settings.offer_connect) {
+            return;
+        }
+        let waiting = self.desktop == DesktopState::Waiting;
+        Frame::new().fill(PANEL).corner_radius(R_PANEL).inner_margin(Margin::symmetric(24, 20)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new("Daily Mix, Discover Weekly and more").font(heavy(18.0)).color(TEXT));
+            ui.add_space(6.0);
+            ui.add(egui::Label::new(egui::RichText::new(CONNECT_INFO).font(body(13.5)).color(DIM)).wrap());
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                self.connect_button(ui);
+                if waiting {
+                    ui.label(egui::RichText::new("Finish signing in in your browser.").font(body(13.5)).color(DIM));
+                } else if pill(ui, "Not now", vec2(92.0, 34.0), true, false).clicked() {
+                    self.settings.offer_connect = false;
+                    self.be.send(Cmd::ApplySettings(self.settings.clone()));
+                    self.toasts.push(("You can connect it later under Settings > Account.".into(), Instant::now()));
+                }
+            });
+        });
+        ui.add_space(32.0);
+    }
+
+    /// Connect, cancel or disconnect the extra Spotify sign-in, whichever comes next.
+    pub(crate) fn connect_button(&mut self, ui: &mut Ui) {
+        let (label, w, main, cmd) = match self.desktop {
+            DesktopState::Off => ("Connect", 100.0, true, Cmd::DesktopLogin),
+            DesktopState::Waiting => ("Cancel", 92.0, false, Cmd::DesktopCancel),
+            DesktopState::On => ("Disconnect", 112.0, false, Cmd::DesktopLogout),
+        };
+        if pill(ui, label, vec2(w, 34.0), true, main).clicked() {
+            self.be.send(cmd);
+        }
     }
 
     /// A shelf heading straight on the page, with no panel around it.
     fn home_section(&mut self, ui: &mut Ui, title: &str, add: impl FnOnce(&mut Self, &mut Ui)) {
-        ui.label(egui::RichText::new(title).font(heavy(20.0)).color(TEXT));
-        ui.add_space(14.0);
+        self.rail_head(ui, title);
         add(self, ui);
         ui.add_space(28.0);
     }

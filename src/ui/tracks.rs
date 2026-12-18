@@ -38,6 +38,9 @@ impl App {
     }
 
     pub(crate) fn track_list(&mut self, ui: &mut Ui, key: &str, tracks: &[Track], o: ListOpts) {
+        // The playlist whose songs can be moved and removed here, if this is one.
+        let editing = key.strip_prefix("playlist:").filter(|_| o.edit);
+        let mut drag_from = None;
         let w = ui.available_width();
         let row_h = 56.0;
         let pad = 10.0;
@@ -90,7 +93,11 @@ impl App {
             let t = &tracks[i];
             let rect = Rect::from_min_size(origin + vec2(0.0, i as f32 * row_h), vec2(w, row_h));
             let id = Id::unique(("row", key, i));
-            let resp = ui.interact(rect, id, Sense::click());
+            let sense = if editing.is_some() { Sense::click_and_drag() } else { Sense::click() };
+            let resp = ui.interact(rect, id, sense);
+            if resp.drag_started_by(egui::PointerButton::Primary) {
+                drag_from = Some(i);
+            }
             let hov = (can_hover && ui.rect_contains_pointer(rect)) || resp.context_menu_opened();
             let is_cur = cur.as_deref() == Some(t.uri.as_str());
             let dimmed = !t.playable();
@@ -101,7 +108,12 @@ impl App {
 
             if o.numbers {
                 let c = pos2(rect.left() + pad + 8.0, cy);
-                if is_cur && playing {
+                if hov && editing.is_some() {
+                    drag_dots(ui.painter(), c, DIM);
+                    if ui.rect_contains_pointer(Rect::from_center_size(c, vec2(28.0, row_h))) {
+                        ui.ctx().set_cursor_icon(CursorIcon::Grab);
+                    }
+                } else if is_cur && playing {
                     eq_bars(ui.painter(), c, ui.ctx().input(|i| i.time));
                     ui.ctx().request_repaint_after(Duration::from_millis(80));
                 } else {
@@ -221,6 +233,13 @@ impl App {
                     self.acts.push(Act::Cmd(Cmd::Enqueue(t.clone())));
                     ui.close();
                 }
+                // (Only songs on Spotify have an id; files can't be added to its playlists.)
+                if !t.id.is_empty() {
+                    sub_menu(ui, ic::LIST, "Add to playlist", |ui| self.add_to_menu(ui, t, editing));
+                }
+                if let Some(pl) = editing {
+                    self.playlist_menu_items(ui, pl, tracks, i);
+                }
                 if let Some(a) = t.artists.first().filter(|a| !a.id.is_empty()) {
                     if menu_item(ui, ic::PERSON, "Go to artist").clicked() {
                         self.acts.push(Act::Go(Route::Artist(a.id.clone())));
@@ -240,6 +259,12 @@ impl App {
                     }
                 }
                 if !t.id.is_empty() {
+                    if menu_item(ui, ic::COPY, "Copy link").clicked() {
+                        let kind = if t.kind.is_empty() { "track" } else { &t.kind };
+                        ui.ctx().copy_text(format!("https://open.spotify.com/{kind}/{}", t.id));
+                        self.toasts.push(("Link copied".into(), Instant::now()));
+                        ui.close();
+                    }
                     let saved = self.saved.get(&t.id).copied().unwrap_or(key == "liked");
                     let (g, l) = if saved {
                         (ic::HEART_FILL, "Remove from Liked Songs")
@@ -253,7 +278,75 @@ impl App {
                 }
             });
         }
+        if let Some(pl) = editing {
+            let rows: Vec<Rect> =
+                (0..n).map(|i| Rect::from_min_size(origin + vec2(0.0, i as f32 * row_h), vec2(w, row_h))).collect();
+            if let Some((from, to)) = crate::ui::pages::reorder(ui, &rows, drag_from, key) {
+                self.move_in_playlist(pl, tracks, from, to);
+            }
+        }
         ui.allocate_space(vec2(w, n as f32 * row_h));
+    }
+
+    fn move_in_playlist(&mut self, id: &str, tracks: &[Track], from: usize, to: usize) {
+        let uri = tracks[from].uri.clone();
+        self.acts.push(Act::EditPlaylist(id.to_owned(), Edit::Move { uri, from, to }));
+    }
+
+    /// The playlists a song can be added to, in the sidebar's order. `open` is the playlist it's
+    /// being added from, which is left out.
+    fn add_to_menu(&mut self, ui: &mut Ui, t: &Track, open: Option<&str>) {
+        let lists: Vec<(String, String)> = self
+            .sorted_items(Some(LibKind::Playlist), "")
+            .into_iter()
+            .filter_map(|it| Some((it.key.strip_prefix("playlist:")?.to_owned(), it.title)))
+            .filter(|(id, _)| Some(id.as_str()) != open && self.can_edit(id))
+            .collect();
+        if lists.is_empty() {
+            small_label(ui, "NO PLAYLISTS TO ADD TO");
+        }
+        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+            for (id, title) in lists {
+                if menu_item(ui, ic::LIST, &title).clicked() {
+                    self.acts.push(Act::EditPlaylist(id, Edit::Add(t.clone())));
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    /// Menu entries for song `i` of a playlist the user can change.
+    fn playlist_menu_items(&mut self, ui: &mut Ui, id: &str, tracks: &[Track], i: usize) {
+        let t = &tracks[i];
+        let last = tracks.len() - 1;
+        if last > 0 {
+            sub_menu(ui, ic::SORT, "Move", |ui| {
+                let spots = [
+                    (ic::UP, "To the top", i > 0, 0),
+                    (ic::UP, "Up", i > 0, i.saturating_sub(1)),
+                    (ic::DOWN, "Down", i < last, i + 1),
+                    (ic::DOWN, "To the bottom", i < last, last),
+                ];
+                for (glyph, label, possible, to) in spots {
+                    if possible && menu_item(ui, glyph, label).clicked() {
+                        self.move_in_playlist(id, tracks, i, to);
+                        ui.close();
+                    }
+                }
+            });
+        }
+        // The Web API removes songs by URI, which doesn't work for local files.
+        if !t.is_local {
+            let copies = tracks.iter().filter(|x| x.uri == t.uri).count();
+            let label = match copies {
+                1 => "Remove from this playlist".to_owned(),
+                n => format!("Remove all {n} copies from this playlist"),
+            };
+            if menu_item(ui, ic::CLOSE, &label).clicked() {
+                self.acts.push(Act::EditPlaylist(id.to_owned(), Edit::Remove(t.clone())));
+                ui.close();
+            }
+        }
     }
 
     /// Comma-separated, individually clickable artist names, elided to `max_w`.
@@ -349,6 +442,7 @@ impl App {
         resp
     }
 
+    /// One row of cards: as many as fit, or under a `rail_head`, all of them, scrolled sideways.
     pub(crate) fn shelf<T>(
         &mut self,
         ui: &mut Ui,
@@ -359,6 +453,23 @@ impl App {
         let ch = cw + 52.0;
         let origin = ui.cursor().min;
         let row = Rect::from_min_size(origin, vec2(ui.available_width(), ch));
+        if let Some((head, id)) = self.rail.take() {
+            ui.allocate_space(row.size());
+            ui.add_space(8.0);
+            if ui.is_rect_visible(row) || ui.is_rect_visible(head) {
+                let step = cw + gap;
+                let x = rail_scroll(ui, head, row, id, (items.len(), n), step);
+                let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(row));
+                inner.set_clip_rect(row.intersect(ui.clip_rect()));
+                for (i, it) in items.iter().enumerate() {
+                    let rect = Rect::from_min_size(origin + vec2(i as f32 * step - x, 0.0), vec2(cw, ch));
+                    if rect.right() > row.left() && rect.left() < row.right() {
+                        f(self, &mut inner, rect, i, it);
+                    }
+                }
+            }
+            return;
+        }
         let items = if ui.is_rect_visible(row) { items } else { &items[..0] };
         for (i, it) in items.iter().take(n).enumerate() {
             let rect = Rect::from_min_size(origin + vec2(i as f32 * (cw + gap), 0.0), vec2(cw, ch));
@@ -366,6 +477,67 @@ impl App {
         }
         ui.allocate_space(vec2(ui.available_width(), ch));
         ui.add_space(8.0);
+    }
+
+    /// A heading for the `shelf` that follows, which gets arrows to scroll it with.
+    pub(crate) fn rail_head(&mut self, ui: &mut Ui, title: &str) {
+        let w = ui.available_width();
+        let g = line_galley(ui, title, heavy(20.0), TEXT, w - 84.0);
+        let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y.max(30.0)), Sense::hover());
+        ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, TEXT);
+        ui.add_space(12.0);
+        self.rail = Some((r, Id::unique(("rail", title))));
+    }
+
+    /// Cards from Spotify's home page: click to open, or play from the button.
+    pub(crate) fn spotify_cards(&mut self, ui: &mut Ui, title: &str, cards: &[Card]) {
+        let cur = self.cur_uri();
+        // Like other songs on Home, they play on their own, followed by radio.
+        let songs = |i: usize| {
+            let tracks: Vec<Track> = cards.iter().filter_map(|c| c.track.clone()).collect();
+            let index = cards[..i].iter().filter(|c| c.track.is_some()).count();
+            Act::Play { key: format!("home:{title}"), tracks, index }
+        };
+        self.shelf(ui, cards, |s, ui, rect, i, c| {
+            let here = match &c.track {
+                Some(t) => cur.as_deref() == Some(t.uri.as_str()),
+                None => s.is_ctx(&c.key),
+            };
+            let round = c.key.starts_with("artist:");
+            let id = Id::unique(("spcard", title, i));
+            if c.key == "liked" {
+                let r = s.card(ui, rect, id, None, false, &c.title, &c.subtitle, Some((c.key.clone(), here)));
+                let a = Rect::from_min_size(rect.min, vec2(rect.width(), rect.width()));
+                if !(ui.rect_contains_pointer(rect) || here && s.pb.playing) {
+                    liked_art(ui.painter(), a, R_CARD);
+                }
+                if r.clicked() {
+                    s.acts.push(Act::Go(Route::Liked));
+                }
+                return;
+            }
+            let acts = s.acts.len();
+            let key = Some((c.key.clone(), here));
+            let r = s.card(ui, rect, id, c.image.as_deref(), round, &c.title, &c.subtitle, key);
+            if s.acts.len() > acts {
+                // The play button. (A song plays from this row, not as a page of its own.)
+                if c.track.is_some() && !here {
+                    s.acts.truncate(acts);
+                    s.acts.push(songs(i));
+                }
+                return;
+            }
+            if r.clicked() {
+                let to = match &c.track {
+                    Some(t) => t.album.as_ref().filter(|a| !a.id.is_empty()).map(|a| Route::Album(a.id.clone())),
+                    None => Route::from_key(&c.key),
+                };
+                s.acts.extend(to.map(Act::Go));
+            }
+            if r.double_clicked() && c.track.is_some() {
+                s.acts.push(songs(i));
+            }
+        });
     }
 
     /// Like `shelf`, but wrapping onto as many rows as the items need.
@@ -494,10 +666,60 @@ impl App {
     }
 }
 
+/// Arrows in a rail's heading, and the wheel moving it sideways. Returns how far it's scrolled.
+/// `count` cards, of which `fit` are visible, are `step` apart.
+fn rail_scroll(ui: &mut Ui, head: Rect, row: Rect, id: Id, (count, fit): (usize, usize), step: f32) -> f32 {
+    let most = count.saturating_sub(fit) as f32 * step;
+    let (mut x, mut to): (Spring, f32) = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    to = to.clamp(0.0, most);
+    let mut page = 0.0;
+    if most > 0.0 {
+        for (k, dir) in [-1.0f32, 1.0].into_iter().enumerate() {
+            let c = pos2(head.right() - 53.0 + k as f32 * 38.0, head.center().y);
+            let on = if dir < 0.0 { to > 1.0 } else { to < most - 1.0 };
+            let r = Rect::from_center_size(c, vec2(30.0, 30.0));
+            let resp = ui.interact(r, id.with(k), if on { Sense::click() } else { Sense::hover() });
+            let hot = on && resp.hovered();
+            ui.painter().circle_filled(c, 15.0, if hot { ACTIVE } else { RAISED });
+            let col = if hot {
+                TEXT
+            } else if on {
+                DIM
+            } else {
+                DIMMER.gamma_multiply(0.5)
+            };
+            let tip = c + vec2(2.5 * dir, 0.0);
+            let arm = vec2(-5.0 * dir, 5.0);
+            ui.painter().line(vec![tip + arm, tip, tip + vec2(arm.x, -arm.y)], Stroke::new(1.6, col));
+            if on && resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                page = dir;
+            }
+        }
+    }
+    if page != 0.0 {
+        // By whole cards, keeping one from before in view.
+        let by = fit.saturating_sub(1).max(1) as f32;
+        to = (((to / step).round() + page * by) * step).clamp(0.0, most);
+    }
+    let wheel = if ui.rect_contains_pointer(row) { ui.input(|i| i.smooth_scroll_delta.x) } else { 0.0 };
+    if wheel != 0.0 {
+        to = (to - wheel).clamp(0.0, most);
+        x = Spring::at(to);
+    }
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    if x.pull(to, 220.0, 30.0, dt) {
+        ui.ctx().request_repaint();
+    }
+    ui.data_mut(|d| d.insert_temp(id, (x, to)));
+    x.x.round()
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct ListOpts {
     pub(crate) album: bool,
     pub(crate) art: bool,
     pub(crate) header: bool,
     pub(crate) numbers: bool,
+    /// Songs can be moved and removed (a playlist the user may change).
+    pub(crate) edit: bool,
 }

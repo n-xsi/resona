@@ -1,5 +1,6 @@
 //! Sample data for `RESONA_PREVIEW`, so layouts can be checked without an account.
 
+use crate::spotify::{Card, Lane, LyricLine, Word};
 use crate::ui::*;
 
 impl App {
@@ -72,7 +73,12 @@ impl App {
             None => made_up.clone(),
         };
         self.phase = Phase::Ready;
-        self.me = Some(Me { display_name: "Preview".into(), product: "premium".into(), ..Default::default() });
+        self.me = Some(Me {
+            id: "you".into(),
+            display_name: "Preview".into(),
+            product: "premium".into(),
+            ..Default::default()
+        });
         self.library = (1..=12)
             .map(|i| {
                 let names = [
@@ -93,7 +99,12 @@ impl App {
                     id: format!("p{i}"),
                     name: names[(i - 1) as usize % names.len()].into(),
                     images: pic(60 + i as usize),
-                    owner: model::Owner { display_name: "you".into(), ..Default::default() },
+                    // One of them is someone else's, so it can't be changed.
+                    owner: if i == 4 {
+                        model::Owner { id: "nova".into(), display_name: "Nova".into() }
+                    } else {
+                        model::Owner { id: "you".into(), display_name: "you".into() }
+                    },
                     ..Default::default()
                 }
             })
@@ -232,6 +243,49 @@ impl App {
                 slow_at: 0,
             });
         }
+        // RESONA_PREVIEW_SHELVES=1: as if Spotify's own home page was connected.
+        if std::env::var("RESONA_PREVIEW_SHELVES").is_ok() {
+            self.desktop = DesktopState::On;
+            let card = |key: &str, title: &str, subtitle: &str, i: usize| Card {
+                key: format!("{key}:s{i}"),
+                title: title.into(),
+                subtitle: subtitle.into(),
+                image: pic(i).first().map(|x| x.url.clone()),
+                track: None,
+            };
+            let by = "Playlist · Spotify";
+            let mixes = (1..=6).map(|i| card("playlist", &format!("Daily Mix {i}"), by, i)).collect();
+            let radio = |i: usize| card("playlist", &format!("{} Radio", ARTISTS[i % ARTISTS.len()]), by, 20 + i);
+            let made = ["Discover Weekly", "Release Radar", "On Repeat", "Repeat Rewind", "Time Capsule"];
+            let mut jump: Vec<Card> = (0..9)
+                .map(|i| match i % 3 {
+                    0 => card("album", ALBUMS[i % ALBUMS.len()], "Album · Nova Lane", 40 + i),
+                    1 => card("artist", ARTISTS[i % ARTISTS.len()], "Artist", 40 + i),
+                    _ => card("playlist", "Evening Acoustic", by, 40 + i),
+                })
+                .collect();
+            jump.insert(
+                1,
+                Card { key: "liked".into(), title: "Liked Songs".into(), ..card("", "", "Your library", 0) },
+            );
+            let new = tracks.iter().take(9).map(|t| Card {
+                key: format!("track:{}", t.id),
+                title: t.name.clone(),
+                subtitle: format!("Song · {}", t.artist_line()),
+                image: t.image(300),
+                track: Some(t.clone()),
+            });
+            self.shelves = vec![
+                Shelf { title: "Made For Preview".into(), cards: mixes },
+                Shelf { title: "Jump back in".into(), cards: jump },
+                Shelf { title: "Recommended Stations".into(), cards: (0..12).map(radio).collect() },
+                Shelf {
+                    title: "Uniquely yours".into(),
+                    cards: made.iter().enumerate().map(|(i, n)| card("playlist", n, by, 60 + i)).collect(),
+                },
+                Shelf { title: "New for you".into(), cards: new.collect() },
+            ];
+        }
         self.colls.insert(
             "playlist:p1".into(),
             Collection {
@@ -335,6 +389,14 @@ impl App {
                                 al
                             })
                             .collect(),
+                        // RESONA_PREVIEW_BANNER=<picture>: a wide one, as with the extra sign-in.
+                        extra: std::env::var("RESONA_PREVIEW_BANNER")
+                            .map(|b| crate::spotify::ArtistExtra {
+                                banner: Some(format!("file://{}", b.replace('\\', "/"))),
+                                followers: 1_204_311,
+                                monthly_listeners: 4_812_907,
+                            })
+                            .unwrap_or_default(),
                     },
                 );
                 self.artist_songs.insert("ar1".into(), tracks.clone());
@@ -453,9 +515,22 @@ impl App {
                 self.lyrics = Some(Lyrics {
                     uri,
                     found: true,
-                    synced: words.iter().enumerate().map(|(i, w)| (i as u64 * 12_000, w.to_string())).collect(),
+                    lines: preview_lines(&words),
+                    credit: vec![("LRCLIB".into(), "https://lrclib.net".into())],
                     ..Default::default()
                 });
+                if std::env::var("RESONA_PREVIEW_LYRICS_PLAIN").is_ok() {
+                    if let Some(l) = &mut self.lyrics {
+                        l.plain = words.iter().map(|w| w.to_string()).collect();
+                        l.lines.clear();
+                    }
+                }
+                // RESONA_PREVIEW_AT=<ms>: where in the song to be, playing on from there.
+                if let Some(ms) = std::env::var("RESONA_PREVIEW_AT").ok().and_then(|v| v.parse().ok()) {
+                    self.pb.position_ms = ms;
+                    self.pb.playing = std::env::var("RESONA_PREVIEW_PAUSED").is_err();
+                    self.pb.stamp = Instant::now();
+                }
                 if std::env::var("RESONA_PREVIEW").as_deref() == Ok("full") {
                     self.immersive = true; // no real full screen in a preview
                 } else {
@@ -465,6 +540,39 @@ impl App {
             _ => {}
         }
     }
+}
+
+/// Sample lyrics, timed word by word, 4 seconds a line. An empty line is a pause, the second line
+/// after it has backing vocals and the one after that a second singer.
+fn preview_lines(lines: &[&str]) -> Vec<LyricLine> {
+    let lane = |text: &str, start: u64, len: u64| {
+        let n = text.split_inclusive(' ').count() as u64;
+        let words = text.split_inclusive(' ').enumerate().map(|(i, w)| {
+            let at = |k: u64| start + len * k / n;
+            Word { start: at(i as u64), end: at(i as u64 + 1), text: w.into() }
+        });
+        Lane { text: text.into(), words: words.collect() }
+    };
+    let mut at = 6000;
+    let mut since = usize::MAX;
+    let mut out = Vec::new();
+    for l in lines {
+        if l.is_empty() {
+            at += 8000;
+            since = 0;
+            continue;
+        }
+        since = since.saturating_add(1);
+        out.push(LyricLine {
+            start: at,
+            end: at + 3600,
+            main: lane(l, at, 3200),
+            back: (since == 2).then(|| lane("(never meant to)", at + 1800, 1600)),
+            second: since == 3,
+        });
+        at += 4000;
+    }
+    out
 }
 
 // Made-up names for the sample data.

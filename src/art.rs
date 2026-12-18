@@ -71,7 +71,8 @@ pub struct ArtLoader {
 /// URI for drawing `url` at `points` wide: the pixel size is rounded up to a few buckets so
 /// the same cover isn't decoded at many sizes.
 pub fn art_uri(url: &str, px: f32) -> String {
-    let px = [48u32, 64, 96, 128, 192, 256, 384, 512, 768].into_iter().find(|b| *b as f32 >= px).unwrap_or(1024);
+    let sizes = [48u32, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536];
+    let px = sizes.into_iter().find(|b| *b as f32 >= px).unwrap_or(2048);
     format!("{url}#resona={px}")
 }
 

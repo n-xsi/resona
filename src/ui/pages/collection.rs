@@ -92,6 +92,7 @@ impl App {
                 art: c.kind != Some(Kind::Album),
                 header: true,
                 numbers: true,
+                edit: c.kind == Some(Kind::Playlist) && c.complete && self.can_edit(&c.id),
             };
             Frame::new()
                 .fill(PANEL)
@@ -136,7 +137,12 @@ impl App {
             ui.label(egui::RichText::new("Nothing here yet.").color(DIM));
         } else {
             let count = (c.total as usize).max(c.tracks.len());
-            self.track_list(ui, key, &c.tracks, ListOpts { album: false, art: false, header: true, numbers: true });
+            self.track_list(
+                ui,
+                key,
+                &c.tracks,
+                ListOpts { album: false, art: false, header: true, numbers: true, edit: false },
+            );
             if !c.complete {
                 ui.add_space(10.0);
                 ui.label(egui::RichText::new(format!("Loading {} of {}…", c.tracks.len(), count)).color(DIMMER));

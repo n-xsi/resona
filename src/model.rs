@@ -130,6 +130,8 @@ pub struct Playlist {
     pub owner: Owner,
     #[serde(default, deserialize_with = "nd")]
     pub snapshot_id: String,
+    #[serde(default, deserialize_with = "nd")]
+    pub collaborative: bool,
     #[serde(default, alias = "items")]
     pub tracks: Option<Value>,
 }
@@ -137,6 +139,10 @@ pub struct Playlist {
 impl Playlist {
     pub fn total(&self) -> u32 {
         self.tracks.as_ref().and_then(|t| t.get("total")).and_then(|t| t.as_u64()).unwrap_or(0) as u32
+    }
+    /// Whether this user may change its songs: the owner, or anyone if it's collaborative.
+    pub fn editable_by(&self, user: &str) -> bool {
+        self.collaborative || (!user.is_empty() && self.owner.id == user)
     }
 }
 
@@ -177,8 +183,6 @@ pub struct Page<T> {
     pub total: u32,
 }
 
-/// Parse a paging object. `wrap` names the key that holds the real object in each entry
-/// ("track" for playlist and saved-track entries; newer responses use "item").
 /// Drop repeats of a song (Spotify lists the single and album versions separately), by
 /// lowercase name, keeping the first.
 pub fn dedupe_by_name(tracks: &mut Vec<Track>) {
@@ -186,24 +190,25 @@ pub fn dedupe_by_name(tracks: &mut Vec<Track>) {
     tracks.retain(|t| seen.insert(t.name.to_lowercase()));
 }
 
+/// One entry of a paging object, or none if there's nothing usable in it (see `page`).
+pub fn entry<T: for<'de> Deserialize<'de>>(e: &Value, wrap: Option<&str>) -> Option<T> {
+    let inner = match wrap {
+        Some(k) => e.get(k).or_else(|| e.get("item"))?,
+        None => e,
+    };
+    if inner.is_null() {
+        return None;
+    }
+    serde_json::from_value(inner.clone()).ok()
+}
+
+/// Parse a paging object. `wrap` names the key that holds the real object in each entry
+/// ("track" for playlist and saved-track entries; newer responses use "item").
 pub fn page<T: for<'de> Deserialize<'de>>(v: &Value, wrap: Option<&str>) -> Page<T> {
     let items = v
         .get("items")
         .and_then(|i| i.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|e| {
-                    let inner = match wrap {
-                        Some(k) => e.get(k).or_else(|| e.get("item"))?,
-                        None => e,
-                    };
-                    if inner.is_null() {
-                        return None;
-                    }
-                    serde_json::from_value(inner.clone()).ok()
-                })
-                .collect()
-        })
+        .map(|arr| arr.iter().filter_map(|e| entry(e, wrap)).collect())
         .unwrap_or_default();
     Page {
         items,

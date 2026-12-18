@@ -1,5 +1,7 @@
 //! Backend: one tokio runtime on its own thread.
 //! - Browsing (library, search, home) goes through the Web API with the user's own developer app.
+//! - What that API leaves out (Spotify's home shelves and playlists, artist banners) comes from the
+//!   services its desktop app uses, if the user signs in for it (see `desktop.rs`).
 //! - Audio is played by Spotify Soloist (see `soloist.rs`), driven over its local WebSocket,
 //!   or by the local file player (see `local.rs`).
 //!
@@ -8,15 +10,20 @@
 mod api;
 mod auth;
 mod backend;
+mod desktop;
+mod edit;
 mod lyrics;
+mod proto;
 mod radio;
 
 pub use backend::ANY_INDEX;
+pub use desktop::{ArtistExtra, Card, DesktopState, Shelf};
+pub use edit::Edit;
 
 use api::*;
 use auth::*;
 use backend::*;
-use lyrics::*;
+use desktop::Desktop;
 
 use crate::config::{self, REDIRECT_URI, Settings};
 use crate::lineup::{self, Change, Lineup};
@@ -55,6 +62,11 @@ pub enum Cmd {
     SaveSoloistKey(String),
     Login,
     Logout,
+    /// Sign in for Spotify's own shelves, playlists and artist banners.
+    DesktopLogin,
+    /// Stop waiting for that sign-in.
+    DesktopCancel,
+    DesktopLogout,
     Home,
     Liked,
     /// Playlist id and the snapshot id from the library list, if known.
@@ -104,6 +116,12 @@ pub enum Cmd {
     Shuffle(bool),
     Repeat(Repeat),
     SetSaved(String, bool),
+    /// Change the songs of a playlist (`title` is for messages).
+    EditPlaylist {
+        id: String,
+        title: String,
+        edit: Edit,
+    },
     ApplySettings(Settings),
     CacheInfo,
     ClearCache,
@@ -155,15 +173,54 @@ pub struct LibraryMore {
     pub artists: Vec<Artist>,
 }
 
-/// Song lyrics. `synced` holds (start ms, line) when timed lyrics exist.
+/// Song lyrics: `lines` when they're timed, else `plain`.
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lyrics {
     pub uri: String,
     pub found: bool,
     pub instrumental: bool,
-    pub synced: Vec<(u64, String)>,
+    pub lines: Vec<LyricLine>,
     pub plain: Vec<String>,
+    /// Where they're from: names and links.
+    pub credit: Vec<(String, String)>,
+    /// Which lookup found these (see `lyrics.rs`).
+    pub lookup: u32,
+    /// Not every service could be asked.
+    pub incomplete: bool,
+    /// Timed lines as saved before 0.5.3: (start ms, line).
+    #[serde(skip_serializing)]
+    pub synced: Vec<(u64, String)>,
+}
+
+/// A timed line; times are in milliseconds.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LyricLine {
+    pub start: u64,
+    /// 0 if it isn't known.
+    pub end: u64,
+    pub main: Lane,
+    /// Backing vocals sung along with it.
+    pub back: Option<Lane>,
+    /// Sung by the second of two singers.
+    pub second: bool,
+}
+
+/// Text, and the times of its words if they're known (their texts joined are the whole text).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lane {
+    pub text: String,
+    pub words: Vec<Word>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Word {
+    pub start: u64,
+    pub end: u64,
+    pub text: String,
 }
 
 /// A place to jump back into: "album:ID", "playlist:ID", "artist:ID" or "liked".
@@ -182,6 +239,8 @@ pub struct ArtistPage {
     pub artist: Artist,
     pub top: Vec<Track>,
     pub albums: Vec<Album>,
+    /// Only with the extra Spotify sign-in.
+    pub extra: ArtistExtra,
 }
 
 #[derive(Clone, Default)]
@@ -265,12 +324,17 @@ impl Default for Playback {
 
 impl Playback {
     pub fn position_now(&self) -> u64 {
-        let mut p = self.position_ms;
+        self.position_exact() as u64
+    }
+
+    /// The position in milliseconds, with fractions of them (for animations).
+    pub fn position_exact(&self) -> f64 {
+        let mut p = self.position_ms as f64;
         if self.playing && !self.loading {
-            p += self.stamp.elapsed().as_millis() as u64;
+            p += self.stamp.elapsed().as_secs_f64() * 1000.0;
         }
         let dur = self.track.as_ref().map(|t| t.duration_ms).unwrap_or(0);
-        if dur > 0 { p.min(dur) } else { p }
+        if dur > 0 { p.min(dur as f64) } else { p }
     }
 }
 
@@ -293,6 +357,10 @@ pub enum Ev {
     /// Audio files found on this PC.
     Local(Vec<Track>),
     Home(Home),
+    /// Spotify's own home shelves.
+    Shelves(Vec<Shelf>),
+    /// Whether the extra Spotify sign-in is there.
+    Desktop(DesktopState),
     Collection(Collection),
     CollectionMore {
         key: String,

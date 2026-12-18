@@ -4,6 +4,7 @@
 mod bidi;
 mod header;
 mod keybinds;
+mod lyrics;
 mod now_playing;
 mod onboarding;
 mod pages;
@@ -11,6 +12,7 @@ mod player;
 mod preview;
 mod settings;
 mod sidebar;
+mod soft;
 pub(crate) mod theme;
 mod tracks;
 mod updates;
@@ -24,6 +26,7 @@ use pages::*;
 use player::*;
 use settings::*;
 use sidebar::*;
+use soft::*;
 use theme::{ic, *};
 use tracks::*;
 use widgets::*;
@@ -31,8 +34,8 @@ use widgets::*;
 use crate::config::{self, REDIRECT_URI, Settings};
 use crate::model::{self, Album, Artist, Me, Playlist, Track};
 use crate::spotify::{
-    ArtistPage, CacheSizes, Cmd, Collection, EngineInfo, EngineState, Ev, Handle, Home, Kind, LibraryMore, Lyrics,
-    Playback, Repeat, SearchResults, Shortcut,
+    ArtistPage, CacheSizes, Card, Cmd, Collection, DesktopState, Edit, EngineInfo, EngineState, Ev, Handle, Home, Kind,
+    LibraryMore, Lyrics, Playback, Repeat, SearchResults, Shelf, Shortcut,
 };
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, CursorIcon, FontId, Frame, Galley, Id, Key, Margin, Painter, Pos2, Rect,
@@ -103,6 +106,8 @@ enum Act {
     },
     /// Play a collection by key, loading it first if needed.
     PlayKey(String),
+    /// Change the songs of a playlist (by id).
+    EditPlaylist(String, Edit),
     Cmd(Cmd),
 }
 
@@ -146,6 +151,13 @@ pub struct App {
     /// When to look for a new version next (unless updates are off).
     next_update_check: Instant,
     home: Option<Home>,
+    /// Spotify's own home shelves, with the extra sign-in.
+    shelves: Vec<Shelf>,
+    desktop: DesktopState,
+    /// Blurred copies of the last artists' pictures, by address.
+    washes: Vec<(String, [egui::TextureHandle; 2])>,
+    /// Heading of the shelf about to be drawn, if it scrolls (see `rail_head`).
+    rail: Option<(Rect, Id)>,
     colls: HashMap<String, Collection>,
     artists: HashMap<String, ArtistPage>,
     artist_view: ArtistView,
@@ -176,8 +188,9 @@ pub struct App {
     lyrics: Option<Lyrics>,
     /// Track URI lyrics were last requested for.
     lyrics_req: String,
-    /// Lyric line the view last scrolled to.
-    lyrics_line: Option<usize>,
+    /// Counts the lyrics received: a better set for the same song can follow the first.
+    lyrics_serial: u64,
+    sheet: Option<lyrics::Sheet>,
     /// Full-screen now-playing view.
     immersive: bool,
     /// Lyrics beside the cover in the full-screen view.
@@ -186,8 +199,8 @@ pub struct App {
     palette: Option<(String, Palette)>,
     palette_prev: Palette,
     palette_at: f64,
-    /// When the pointer last moved (full-screen controls fade out when idle).
-    pointer_at: f64,
+    /// What the full-screen controls are doing (see `Rest`).
+    rest: Rest,
     /// Full-screen change to send to the window.
     fs_pending: Option<bool>,
     /// The window is in real full screen (only with the now-playing view).
@@ -244,6 +257,10 @@ impl App {
             settings_tab: SettingsTab::default(),
             next_update_check: Instant::now() + Duration::from_secs(8),
             home: None,
+            shelves: Vec::new(),
+            desktop: DesktopState::Off,
+            washes: Vec::new(),
+            rail: None,
             colls: HashMap::new(),
             artists: HashMap::new(),
             artist_view: ArtistView::default(),
@@ -269,13 +286,14 @@ impl App {
             show_queue: true,
             lyrics: None,
             lyrics_req: String::new(),
-            lyrics_line: None,
+            lyrics_serial: 0,
+            sheet: None,
             immersive: false,
             immersive_lyrics: true,
             palette: None,
             palette_prev: DEFAULT_PALETTE,
             palette_at: -10.0,
-            pointer_at: 0.0,
+            rest: Rest::default(),
             fs_pending: None,
             fullscreen: false,
             seek_drag: None,
@@ -337,6 +355,16 @@ impl App {
                     self.library_loaded = true;
                 }
                 Ev::Home(h) => self.home = Some(h),
+                Ev::Shelves(s) => self.shelves = s,
+                Ev::Desktop(d) => {
+                    self.desktop = d;
+                    if d != DesktopState::On {
+                        self.shelves.clear();
+                    } else {
+                        // Ask again for pages that couldn't load, or had less to show, without it.
+                        self.requested.retain(|k| !k.starts_with("playlist:") && !k.starts_with("artist:"));
+                    }
+                }
                 Ev::LibraryMore(m) => self.library_more = m,
                 Ev::Local(t) => self.set_local(t),
                 Ev::Collection(c) => {
@@ -389,7 +417,7 @@ impl App {
                 Ev::Lyrics(l) => {
                     if l.uri == self.lyrics_req {
                         self.lyrics = Some(l);
-                        self.lyrics_line = None;
+                        self.lyrics_serial += 1;
                     }
                 }
             }
@@ -401,6 +429,7 @@ impl App {
         self.library.clear();
         self.library_loaded = false;
         self.home = None;
+        self.shelves.clear();
         self.colls.clear();
         self.artists.clear();
         self.search = None;
@@ -509,6 +538,15 @@ impl App {
                 }
                 Act::Play { key, tracks, index } => self.be.send(Cmd::Play { key, tracks, index }),
                 Act::PlayKey(k) => self.play_key(&k),
+                Act::EditPlaylist(id, edit) => {
+                    // Shown right away; the backend sends the playlist again once it's saved, or
+                    // if it couldn't be.
+                    if let Some(c) = self.colls.get_mut(&format!("playlist:{id}")) {
+                        edit.apply(c);
+                    }
+                    let title = self.library.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default();
+                    self.be.send(Cmd::EditPlaylist { id, title, edit });
+                }
                 Act::Cmd(c) => self.be.send(c),
             }
         }
@@ -516,6 +554,12 @@ impl App {
 
     fn is_ctx(&self, key: &str) -> bool {
         self.pb.context.as_deref() == Some(key)
+    }
+
+    /// Whether the signed-in user may change this playlist's songs.
+    fn can_edit(&self, id: &str) -> bool {
+        let me = self.me.as_ref().map(|m| m.id.as_str()).unwrap_or("");
+        self.library.iter().any(|p| p.id == id && p.editable_by(me))
     }
 
     fn cur_uri(&self) -> Option<String> {

@@ -25,6 +25,11 @@ pub(crate) struct Api {
     pub(crate) gate: Arc<tokio::sync::Semaphore>,
     /// While set and in the future, no request is sent (Spotify asked us to back off).
     pub(crate) blocked_until: Arc<Mutex<Option<Instant>>>,
+    /// Held per playlist while it's loaded or changed, so a load that began before a change
+    /// can't put the old songs back.
+    pub(crate) playlist_locks: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    /// Spotify's own services, for what the Web API leaves out.
+    pub(crate) desktop: Desktop,
     pub(crate) tx: std::sync::mpsc::Sender<Ev>,
     pub(crate) ctx: egui::Context,
 }
@@ -291,31 +296,6 @@ impl Api {
         Ok(())
     }
 
-    /// Lyrics from LRCLIB (lrclib.net, a free, open lyrics database), cached on disk.
-    pub(crate) async fn lyrics(&self, t: Track) -> Result<()> {
-        let key = format!("lyrics-{}", if t.id.is_empty() { &t.uri } else { &t.id });
-        if let Some(l) = config::load_json::<Lyrics>(&key) {
-            // A miss is retried after a week (LRCLIB grows).
-            let fresh = config::json_age(&key).is_some_and(|a| a < Duration::from_secs(7 * 86400));
-            if l.found || fresh {
-                self.emit(Ev::Lyrics(Lyrics { uri: t.uri.clone(), ..l }));
-                return Ok(());
-            }
-        }
-        match lrclib(&t).await {
-            Ok(mut l) => {
-                l.uri = t.uri.clone();
-                config::save_json(&key, &l);
-                self.emit(Ev::Lyrics(l));
-            }
-            Err(e) => {
-                log::warn!("lyrics lookup failed: {e:#}");
-                self.emit(Ev::Lyrics(Lyrics { uri: t.uri.clone(), ..Default::default() }));
-            }
-        }
-        Ok(())
-    }
-
     /// Distinct albums / playlists / artists from recently played. Albums come with the tracks;
     /// playlists and artists are looked up (reusing what the last home load found).
     pub(crate) async fn jump_back_in(&self, recent: &Value, prev: &[Shortcut]) -> Vec<Shortcut> {
@@ -460,11 +440,45 @@ impl Api {
                 return Ok(());
             }
         }
-        let v = self.get(&format!("/playlists/{id}")).await?;
+        let lock = self.playlist_lock(id);
+        let _held = lock.lock().await;
+        self.load_playlist(id).await.map(|_| ())
+    }
+
+    pub(crate) fn playlist_lock(&self, id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        self.playlist_locks.lock().unwrap().entry(id.to_owned()).or_default().clone()
+    }
+
+    /// A playlist as it is on Spotify now: the cached copy if nothing changed, else loaded again
+    /// (and sent to the UI). Call with its `playlist_lock` held.
+    pub(crate) async fn load_playlist(&self, id: &str) -> Result<Collection> {
+        let key = format!("playlist:{id}");
+        let cached: Option<Collection> = config::load_json(&key);
+        let quiet = cached.is_some();
+        // The Web API doesn't show playlists made by Spotify (their ids all start the same).
+        let theirs = id.starts_with("37i9dQZ") && self.desktop.connected().await;
+        let v = if theirs { Err(anyhow!("404")) } else { self.get(&format!("/playlists/{id}")).await };
+        let v = match v {
+            Ok(v) => v,
+            Err(e) if e.to_string().starts_with("404") && self.desktop.connected().await => {
+                let coll = self.desktop.playlist(id, cached).await;
+                self.check_desktop().await;
+                let coll = coll?;
+                config::save_json(&coll.key, &coll);
+                self.emit(Ev::Collection(coll.clone()));
+                return Ok(coll);
+            }
+            Err(_) if id.starts_with("37i9dQZ") => {
+                return Err(anyhow!(
+                    "Spotify made this playlist. Connect it under Settings > Account to open it here."
+                ));
+            }
+            Err(e) => return Err(e),
+        };
         let pl: Playlist = serde_json::from_value(v.clone()).unwrap_or_default();
-        if let Some(c) = &cached {
+        if let Some(c) = cached {
             if c.complete && !pl.snapshot_id.is_empty() && c.snapshot == pl.snapshot_id {
-                return Ok(());
+                return Ok(c);
             }
         }
         let embedded = v.get("tracks").or_else(|| v.get("items")).cloned().unwrap_or(Value::Null);
@@ -484,7 +498,8 @@ impl Api {
             complete: p.next.is_none(),
             ..Default::default()
         };
-        self.fill(&mut coll, p.next, Some("track"), cached.is_some(), None).await
+        self.fill(&mut coll, p.next, Some("track"), quiet, None).await?;
+        Ok(coll)
     }
 
     pub(crate) async fn album(&self, id: &str) -> Result<()> {
@@ -521,17 +536,28 @@ impl Api {
 
     pub(crate) async fn artist(&self, id: &str) -> Result<()> {
         let key = format!("artist:{id}");
+        let mut known = ArtistExtra::default();
         if let Some(mut a) = config::load_json::<ArtistPage>(&key) {
+            known = a.extra.clone();
             model::dedupe_by_name(&mut a.top);
             // Pages saved before releases were grouped are refreshed straight away.
             let grouped = a.albums.iter().all(|al| !al.album_group.is_empty());
-            self.emit(Ev::Artist(a));
+            self.emit(Ev::Artist(a.clone()));
             if grouped && config::json_age(&key).is_some_and(|d| d < Duration::from_secs(12 * 3600)) {
+                // Saved before the extra sign-in was there: only what that adds is missing.
+                if a.extra == ArtistExtra::default() {
+                    a.extra = self.artist_extra(id).await;
+                    if a.extra != ArtistExtra::default() {
+                        config::update_json(&key, &a);
+                        self.emit(Ev::Artist(a));
+                    }
+                }
                 return Ok(());
             }
         }
         let (u1, u2) = (format!("/artists/{id}"), format!("/artists/{id}/top-tracks?market=from_token"));
-        let (a, top, albums) = tokio::join!(self.get(&u1), self.get(&u2), self.discography(id));
+        let (a, top, albums, extra) =
+            tokio::join!(self.get(&u1), self.get(&u2), self.discography(id), self.artist_extra(id));
         let artist: Artist = serde_json::from_value(a?).unwrap_or_default();
         let mut top_tracks = top.map(|v| model::list::<Track>(v.get("tracks"))).unwrap_or_default();
         if top_tracks.is_empty() && !artist.name.is_empty() {
@@ -546,10 +572,26 @@ impl Api {
             }
         }
         model::dedupe_by_name(&mut top_tracks);
-        let page = ArtistPage { artist, top: top_tracks, albums };
+        // A banner that couldn't be loaded this time is kept from before.
+        let extra = if extra == ArtistExtra::default() { known } else { extra };
+        let page = ArtistPage { artist, top: top_tracks, albums, extra };
         config::save_json(&key, &page);
         self.emit(Ev::Artist(page));
         Ok(())
+    }
+
+    /// An artist's banner and listener numbers, if the extra sign-in is there.
+    pub(crate) async fn artist_extra(&self, id: &str) -> ArtistExtra {
+        if !self.desktop.connected().await {
+            return ArtistExtra::default();
+        }
+        // The page waits for this, so not for long.
+        let extra = tokio::time::timeout(Duration::from_secs(6), self.desktop.artist(id)).await;
+        self.check_desktop().await;
+        extra.unwrap_or_else(|_| Err(anyhow!("no answer"))).unwrap_or_else(|e| {
+            log::warn!("artist banner: {e:#}");
+            ArtistExtra::default()
+        })
     }
 
     /// All of an artist's releases (albums, singles, compilations, appearances), newest first
