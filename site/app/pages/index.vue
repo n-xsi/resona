@@ -54,7 +54,7 @@ const active = ref(0)
 const current = computed(() => tour[active.value]!)
 
 const details = [
-  ['Synced lyrics', 'Lyrics that follow the song, from LRCLIB, with a full-screen view coloured by the album art. Arabic, Hebrew and other right-to-left lyrics read the right way.'],
+  ['Synced lyrics', 'Lyrics that follow the song, word by word where they exist, from LRCLIB and Unison, with a full-screen view coloured by the album art. Arabic, Hebrew and other right-to-left lyrics read the right way.'],
   ['Lossless audio', 'Playback goes through Spotify Soloist, Spotify’s own player, which streams lossless (up to 24-bit/44.1 kHz) for Premium accounts. The Spotify app doesn’t need to be running.'],
   ['Radio after a single song', 'Play one song on its own and Resona keeps going with similar ones, from the same artist, their genres and your favourites.'],
   ['Updates when you say so', 'Resona tells you when a new version is out. One click downloads it, checks it against its published SHA-256 and installs it. Or let updates install on their own.'],
@@ -85,7 +85,7 @@ const faq = [
   ['Why do I need my own developer app?', 'Spotify heavily limits the shared app IDs that open-source clients use. With an app of your own, the limits are yours alone. It’s free and takes about a minute.'],
   ['Windows warned me. Is it safe?', 'The installer isn’t code-signed (certificates cost money), so SmartScreen may ask you to confirm: click More info, then Run anyway. The source is public, every release is built on GitHub from it, and each download has a published SHA-256.'],
   ['Which systems does it run on?', 'Windows 10 and 11 (64-bit), and 64-bit Linux from about 2022 on (Ubuntu 22.04, Debian 12, Fedora 36 or newer), on X11 or Wayland. A Mac version isn’t planned yet.'],
-  ['Where is my data kept?', 'On Windows, settings and sign-in are in %APPDATA%\\Resona, caches and logs in %LOCALAPPDATA%\\Resona. On Linux, they’re in ~/.config/Resona and ~/.cache/Resona. Nothing is sent anywhere except to Spotify and, for lyrics, LRCLIB.'],
+  ['Where is my data kept?', 'On Windows, settings and sign-in are in %APPDATA%\\Resona, caches and logs in %LOCALAPPDATA%\\Resona. On Linux, they’re in ~/.config/Resona and ~/.cache/Resona. Nothing is sent anywhere except to Spotify and, for lyrics, the song’s details to LRCLIB and Unison.'],
 ]
 
 const copied = ref(false)
@@ -111,42 +111,21 @@ onMounted(() => {
 })
 const primary = computed(() =>
   onLinux.value
-    ? { label: 'Download for Linux', url: rel.value?.linuxUrl, size: rel.value?.linuxSize }
-    : { label: 'Download for Windows', url: rel.value?.setupUrl, size: rel.value?.setupSize },
+    ? { label: 'Download for Linux', url: rel.value?.linuxUrl }
+    : { label: 'Download for Windows', url: rel.value?.setupUrl },
 )
 const other = computed(() =>
   onLinux.value ? { label: 'Windows', url: rel.value?.setupUrl } : { label: 'Linux', url: rel.value?.linuxUrl },
-)
-
-const meta = computed(() =>
-  [
-    rel.value?.version && `Version ${rel.value.version}`,
-    megabytes(primary.value.size ?? 0),
-    onLinux.value ? '64-bit Linux' : 'Windows 10 and 11',
-    'Spotify Premium',
-  ].filter(Boolean),
 )
 </script>
 
 <template>
   <div>
     <section class="wrap hero">
-      <h1>Spotify, light and native.</h1>
-      <div class="hero-foot">
-        <p class="hero-text">
-          Resona is a small desktop app for listening to Spotify. Synced lyrics, your own music files, and a queue you can
-          actually manage. Free and open source.
-        </p>
-        <div class="hero-cta">
-          <div class="actions">
-            <a class="pill pill-accent" :href="primary.url"><DownloadIcon />{{ primary.label }}</a>
-            <a class="pill pill-ghost" href="https://github.com/n-xsi/resona">Source code</a>
-          </div>
-          <p class="meta">
-            <span v-for="m in meta" :key="m">{{ m }}</span>
-            <span>Also for <a :href="other.url">{{ other.label }}</a></span>
-          </p>
-        </div>
+      <h1><img src="/icon.png" alt="" width="64" height="64" />Resona</h1>
+      <div class="actions">
+        <a class="pill pill-accent" :href="primary.url"><DownloadIcon />{{ primary.label }}</a>
+        <a class="pill pill-ghost" href="https://github.com/n-xsi/resona">Source code</a>
       </div>
     </section>
 
@@ -336,36 +315,23 @@ const meta = computed(() =>
 </template>
 
 <style scoped>
-/* Hero: the headline carries the page; the app is the image. */
+/* Hero: the name and the two buttons on one row; the app is the image. */
 .hero {
-  padding-top: clamp(72px, 10vw, 136px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px 40px;
+  padding-top: clamp(40px, 5vw, 64px);
 }
 
 .hero h1 {
-  font-size: clamp(52px, 8.8vw, 112px);
-  line-height: 0.98;
-  letter-spacing: -0.04em;
-}
-
-.hero-foot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 48px;
-  margin-top: 44px;
-}
-
-.hero-text {
-  max-width: 40ch;
-  color: var(--dim);
-  font-size: 20px;
-  line-height: 1.5;
-}
-
-.hero-cta {
-  display: grid;
-  gap: 16px;
-  justify-items: end;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -0.035em;
 }
 
 .actions {
@@ -389,7 +355,7 @@ const meta = computed(() =>
 /* The app as an object on the page: wider than the text, with real depth. */
 .stage-wrap {
   padding: 0 32px;
-  margin-top: clamp(64px, 8vw, 104px);
+  margin-top: clamp(32px, 4vw, 48px);
 }
 
 .stage {
@@ -766,15 +732,11 @@ const meta = computed(() =>
 }
 
 @media (max-width: 980px) {
-  .hero-foot,
   .head-row,
   .caption,
   .split {
     grid-template-columns: 1fr;
     gap: 24px;
-  }
-  .hero-cta {
-    justify-items: start;
   }
   .head-row .lede {
     justify-self: start;
@@ -795,8 +757,17 @@ const meta = computed(() =>
   .stage-wrap {
     padding: 0 12px;
   }
-  .hero-text {
-    font-size: 18px;
+  /* Both buttons on one row, across the screen. */
+  .hero .actions {
+    flex: 1 0 100%;
+    gap: 8px;
+  }
+  .hero .pill {
+    flex: 1 1 auto;
+    height: 48px;
+    padding: 0 10px;
+    gap: 8px;
+    font-size: 14px;
   }
   /* One row that scrolls sideways, to the screen's edges. */
   .tabs {
