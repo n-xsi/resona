@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.5
+
+- **Sharp covers.** The playing song's cover was sometimes blurry, in the Now Playing panel and
+  in full screen. Spotify's player lists each cover in several sizes without saying how big they
+  are, and Resona took the smallest. Now it picks one big enough for where it's drawn, also on
+  screens scaled above 100%.
+
 ## 0.5.4
 
 - **Music started on your phone stays there.** With Resona open, playing a song on another

@@ -130,7 +130,8 @@ impl App {
             egui::epaint::Shadow { offset: [0, 18], blur: 60, spread: 0, color: Color32::from_black_alpha(140) }
                 .as_shape(cover, 12),
         );
-        art_for(ui, cover, track.as_ref().and_then(|t| t.image(640)).as_deref(), 12, ic::NOTE, 560.0);
+        let px = (560.0 * ctx.pixels_per_point()) as u32;
+        art_for(ui, cover, track.as_ref().and_then(|t| t.image(px)).as_deref(), 12, ic::NOTE, 560.0);
         let mut y = cover.bottom() + 30.0;
         let maxw = (cw + 120.0).min(left.width() - 60.0);
         match &track {

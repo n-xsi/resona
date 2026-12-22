@@ -96,7 +96,8 @@ impl App {
         let room = progress_y - 108.0 - (hy + 26.0);
         let size = (card.width() - 100.0).min(room).max(72.0);
         let ar = Rect::from_min_size(pos2(card.center().x - size / 2.0, hy + 26.0), vec2(size, size));
-        art(ui, ar, track.as_ref().and_then(|t| t.image(300)).as_deref(), R_CARD, ic::NOTE);
+        let px = (size * ui.ctx().pixels_per_point()) as u32;
+        art(ui, ar, track.as_ref().and_then(|t| t.image(px)).as_deref(), R_CARD, ic::NOTE);
 
         // Title, artists, album.
         let cx = card.center().x;

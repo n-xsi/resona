@@ -757,7 +757,21 @@ pub(crate) fn image_url(v: &Value) -> Option<model::Image> {
         Some(id) => format!("https://i.scdn.co/image/{id}"),
         None => url,
     };
-    url.starts_with("http").then_some(model::Image { url, width })
+    if !url.starts_with("http") {
+        return None;
+    }
+    let mut img = model::Image { url, width };
+    if img.px() == 0 {
+        // Soloist names its sizes instead of giving widths.
+        img.width = match v.get("size").and_then(|s| s.as_str()) {
+            Some("small") => 64,
+            Some("default" | "medium") => 300,
+            Some("large") => 640,
+            Some("xlarge") => 1000,
+            _ => 0,
+        };
+    }
+    Some(img)
 }
 
 pub(crate) fn entity_name(v: &Value) -> String {
@@ -839,5 +853,34 @@ mod uri_tests {
             "0KKM40010KXCDqNsLu4DB6"
         );
         assert_eq!(super::uri_id("spotify:album:abc"), "abc");
+    }
+
+    #[test]
+    fn named_sizes_become_widths() {
+        let w = |v: serde_json::Value| super::image_url(&v).map(|i| i.px());
+        assert_eq!(w(serde_json::json!({ "url": "https://x/a", "size": "small" })), Some(64));
+        assert_eq!(w(serde_json::json!({ "url": "https://x/a", "size": "default" })), Some(300));
+        assert_eq!(w(serde_json::json!({ "url": "https://x/a", "size": "large" })), Some(640));
+        assert_eq!(w(serde_json::json!({ "url": "https://x/a", "width": 500, "size": "small" })), Some(500));
+        let cover = "https://i.scdn.co/image/ab67616d0000b2730123456789abcdef01234567";
+        assert_eq!(w(serde_json::json!({ "url": cover, "size": "xlarge" })), Some(640));
+        assert_eq!(w(serde_json::json!("spotify:image:ab67616d00004851aaaa")), Some(64));
+    }
+
+    // A song as Soloist describes it: covers smallest first, sizes named, no widths.
+    #[test]
+    fn songs_from_soloist_get_a_big_enough_cover() {
+        for host in ["https://i.scdn.co/image/", "https://example.org/"] {
+            let c = |code: &str, size: &str| serde_json::json!({ "url": format!("{host}{code}0123456789abcdef01234567"), "size": size });
+            let item = serde_json::json!({ "item": { "uri": "spotify:track:abc", "decorations": { "visual_identity": {
+                "cover": [c("ab67616d00004851", "small"), c("ab67616d00001e02", "default"),
+                          c("ab67616d0000b273", "large"), c("ab67616d0000b274", "xlarge")]
+            } } } });
+            let t = super::entity_track(&item).unwrap();
+            let pick = |px| t.image(px).unwrap();
+            assert!(pick(64).contains("ab67616d00004851"), "{host}");
+            assert!(pick(224).contains("ab67616d00001e02"), "{host}");
+            assert!(pick(560).contains("ab67616d0000b273"), "{host}");
+        }
     }
 }
