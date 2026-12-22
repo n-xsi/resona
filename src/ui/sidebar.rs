@@ -356,8 +356,7 @@ impl App {
             });
 
         // Player status, as a dot on the device icon.
-        let playing = self.pb.playing && self.pb.track.is_some();
-        let (_, col) = device_status(&self.engine.state, playing);
+        let (_, col) = device_status(&self.engine.state, self.playing_where());
         let r = Rect::from_center_size(pos2(full.center().x, full.bottom() - 36.0), vec2(44.0, 44.0));
         let resp = ui
             .interact(r, Id::unique("rail-device"), Sense::click())
@@ -373,8 +372,7 @@ impl App {
 
     /// "Now playing on" card at the bottom of the sidebar; doubles as the player's status.
     pub(crate) fn device_card(&mut self, ui: &mut Ui, rect: Rect) {
-        let playing = self.pb.playing && self.pb.track.is_some();
-        let (status, col) = device_status(&self.engine.state, playing);
+        let (status, col) = device_status(&self.engine.state, self.playing_where());
         let resp = ui
             .interact(rect, Id::unique("device-card"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)

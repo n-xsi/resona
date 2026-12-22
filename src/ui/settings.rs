@@ -383,9 +383,11 @@ pub(crate) fn engine_status(s: &EngineState) -> (&str, Color32) {
     }
 }
 
-pub(crate) fn device_status(s: &EngineState, playing: bool) -> (&'static str, Color32) {
+/// `playing` is where something is playing: on this PC, on another device, or nowhere.
+pub(crate) fn device_status(s: &EngineState, playing: Option<Here>) -> (&'static str, Color32) {
     match s {
-        EngineState::Ready if playing => ("Playing on this PC", GOOD),
+        EngineState::Ready if playing == Some(Here::Pc) => ("Playing on this PC", GOOD),
+        EngineState::Ready if playing == Some(Here::Elsewhere) => ("Playing on another device", DIM),
         EngineState::Ready => ("Ready to play", GOOD),
         EngineState::NeedKey => ("Add your Soloist key", DANGER),
         EngineState::Downloading => ("Downloading the player…", ACCENT_HOT),
@@ -393,6 +395,20 @@ pub(crate) fn device_status(s: &EngineState, playing: bool) -> (&'static str, Co
         EngineState::Unpaired => ("Pick \"Resona\" in Spotify", ACCENT_HOT),
         EngineState::Failed(_) => ("Player stopped", DANGER),
         EngineState::Off => ("Player off", DIMMER),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Here {
+    Pc,
+    Elsewhere,
+}
+
+impl App {
+    /// Where something is playing, if it is (see `device_status`).
+    pub(crate) fn playing_where(&self) -> Option<Here> {
+        let t = self.pb.track.as_ref().filter(|_| self.pb.playing)?;
+        Some(if self.pb.elsewhere && !crate::local::is_local(&t.uri) { Here::Elsewhere } else { Here::Pc })
     }
 }
 

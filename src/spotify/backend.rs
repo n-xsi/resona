@@ -41,6 +41,11 @@ pub(crate) struct Backend {
     pub(crate) stale_queue: usize,
     /// When set, re-send the lineup at this time (Spotify drifted off it).
     pub(crate) fix_at: Option<Instant>,
+    /// Soloist was asked whether it's still the device playing before the lineup is re-sent:
+    /// another device taking over also looks like Spotify drifting off it.
+    pub(crate) fix_asked: bool,
+    /// Since when another device has been the one playing (see `set_active`).
+    pub(crate) away_since: Option<Instant>,
     /// Our next track, put in Spotify's queue so it follows the current one without a gap.
     pub(crate) handoff: Option<String>,
     /// The current track isn't part of the lineup (autoplay or another app).
@@ -77,6 +82,8 @@ pub(crate) struct Backend {
 
 /// How long before a song ends our next one is put in Spotify's queue.
 const HANDOFF_MS: u64 = 10_000;
+/// Another device playing this long has taken over (see `Backend::note_elsewhere`).
+const AWAY: Duration = Duration::from_secs(3);
 
 impl Backend {
     pub(crate) fn new(ctx: egui::Context, tx: std::sync::mpsc::Sender<Ev>) -> Self {
@@ -122,6 +129,8 @@ impl Backend {
             autoplay: Vec::new(),
             stale_queue: 0,
             fix_at: None,
+            fix_asked: false,
+            away_since: None,
             handoff: None,
             foreign_now: false,
             flushing: false,
@@ -187,6 +196,7 @@ impl Backend {
                 _ = tokio::time::sleep_until(wake.into()) => self.on_wake().await,
                 _ = tick.tick() => {
                     self.note_listen();
+                    self.note_elsewhere();
                     if self.info.state == EngineState::Unpaired {
                         self.engine.command("get_auth_state", json!({}));
                     }
@@ -348,6 +358,9 @@ impl Backend {
         if self.local_now && matches!(t, "playback_state" | "track_changed" | "playback_changed" | "position_sync") {
             return;
         }
+        if let Some(active) = v.get("is_active").and_then(|a| a.as_bool()) {
+            self.set_active(active);
+        }
         match t {
             "auth_state" => {
                 let logged_in = v.get("logged_in").and_then(|b| b.as_bool()).unwrap_or(false);
@@ -379,6 +392,10 @@ impl Backend {
                 }
                 if let Some(o) = v.get("options") {
                     self.apply_options(o);
+                }
+                // The answer to `fix_asked`: decide now, with what Soloist just said.
+                if self.fix_asked && self.fix_at.is_none() {
+                    self.fix_at = Some(Instant::now());
                 }
                 self.emit_pb();
             }
@@ -447,7 +464,7 @@ impl Backend {
                 }
                 self.emit_pb();
             }
-            "device_changed" => {}
+            "device_changed" => self.emit_pb(),
             "error" => {
                 let msg = v.get("message").and_then(|m| m.as_str()).unwrap_or("").to_owned();
                 log::warn!("soloist error: {msg}");
@@ -458,6 +475,41 @@ impl Backend {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Whether Soloist is the device playing. While another device (a phone, say) is, Resona
+    /// starts nothing by itself: what plays is shown, and only played here when asked.
+    pub(crate) fn set_active(&mut self, active: bool) {
+        if self.pb.elsewhere != active {
+            return;
+        }
+        self.pb.elsewhere = !active;
+        if active {
+            // Back before it counted as a move: Spotify can pass playback around for a moment
+            // while starting it, and the lineup carries on.
+            self.away_since = None;
+            return;
+        }
+        log::info!("this PC isn't the device playing");
+        self.away_since = Some(Instant::now());
+        self.fix_at = None;
+        self.fix_asked = false;
+    }
+
+    /// Called every few seconds: once another device has been playing for a while, what plays
+    /// next is up to it, and Resona follows along.
+    pub(crate) fn note_elsewhere(&mut self) {
+        if !self.away_since.is_some_and(|t| t.elapsed() >= AWAY) {
+            return;
+        }
+        self.away_since = None;
+        if self.lineup.managed {
+            log::info!("playback moved to another device");
+            self.lineup.release();
+            self.handoff = None;
+            self.foreign_now = false;
+            self.emit_pb();
         }
     }
 
@@ -536,11 +588,13 @@ impl Backend {
             let change = self.lineup.on_track(&t.uri);
             self.top_up_radio();
             self.foreign_now = change == Change::Foreign;
-            if change == Change::Foreign && self.lineup.managed && self.lineup.upcoming().next().is_some() {
+            let ours = !self.pb.elsewhere;
+            if ours && change == Change::Foreign && self.lineup.managed && self.lineup.upcoming().next().is_some() {
                 // Spotify played something we didn't send (an old queue entry). Put our next
                 // track back unless another app takes over in the meantime.
                 log::info!("unexpected track {}, returning to the lineup", t.uri);
                 self.fix_at = Some(Instant::now() + Duration::from_millis(700));
+                self.fix_asked = false;
             }
             let id = t.id.clone();
             if !id.is_empty() && t.kind == "track" {
@@ -609,8 +663,9 @@ impl Backend {
                 }
                 self.lineup.extend(tracks);
                 self.emit_pb();
-                // The song already ended while these were being picked: carry on.
-                if self.idle && !self.local_now {
+                // The song already ended while these were being picked: carry on (unless another
+                // device has taken over since).
+                if self.idle && !self.local_now && !self.pb.elsewhere {
                     if let Some(t) = self.lineup.advance() {
                         self.start_track(t, 0).await;
                     }
@@ -890,6 +945,7 @@ impl Backend {
         self.pb.stamp = Instant::now();
         self.emit_pb();
 
+        self.away_since = None;
         // Spotify's shuffle stays off: the list above is already in shuffled order.
         self.engine.command("set_shuffle", json!({ "enabled": false }));
         self.engine.command("activate", json!({}));
@@ -953,15 +1009,23 @@ impl Backend {
             return;
         }
         if self.fix_at.take().is_some() {
-            if self.lineup.managed && self.foreign_now {
-                if let Some(t) = self.lineup.advance() {
-                    self.start_track(t, 0).await;
-                }
+            let asked = std::mem::take(&mut self.fix_asked);
+            if !self.lineup.managed || !self.foreign_now || self.pb.elsewhere {
+                return;
+            }
+            if !asked {
+                // Ask Soloist first, then decide when it answers (see "playback_state").
+                self.fix_asked = true;
+                self.engine.command("get_state", json!({}));
+                return;
+            }
+            if let Some(t) = self.lineup.advance() {
+                self.start_track(t, 0).await;
             }
             return;
         }
         let Some(dur) = self.pb.track.as_ref().map(|t| t.duration_ms) else { return };
-        if !self.pb.playing || !self.lineup.needs_sync() {
+        if !self.pb.playing || self.pb.elsewhere || !self.lineup.needs_sync() {
             return;
         }
         let left = dur.saturating_sub(self.pb.position_now());

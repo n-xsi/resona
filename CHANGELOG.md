@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4
+
+- **Music started on your phone stays there.** With Resona open, playing a song on another
+  device could move it straight back to Resona. Now Resona starts nothing by itself while another
+  device is playing, and the sidebar says "Playing on another device".
+
 ## 0.5.3
 
 - **New full-screen lyrics.** Large bold lines that fill in as they're sung, while the others

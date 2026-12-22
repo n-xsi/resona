@@ -299,6 +299,8 @@ pub struct Playback {
     pub radio: bool,
     /// How many tracks are left in the list (`upcoming` holds only the first of them).
     pub rest_total: usize,
+    /// Another device (a phone, say) is the one playing: what's shown is what plays there.
+    pub elsewhere: bool,
 }
 
 impl Default for Playback {
@@ -318,6 +320,7 @@ impl Default for Playback {
             autoplay: Vec::new(),
             radio: false,
             rest_total: 0,
+            elsewhere: false,
         }
     }
 }
