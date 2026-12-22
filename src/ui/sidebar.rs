@@ -355,23 +355,40 @@ impl App {
                 ui.add_space(8.0);
             });
 
-        // Player status, as a dot on the device icon.
+        // Player status, as a dot on the device icon. While another device has the music, its
+        // icon, and a click moves the music here.
         let (_, col) = device_status(&self.engine.state, self.playing_where());
+        let other = self.other_device();
         let r = Rect::from_center_size(pos2(full.center().x, full.bottom() - 36.0), vec2(44.0, 44.0));
+        let tip = match &other {
+            Some(name) => format!("Playing on {name}. Click to play on this PC."),
+            None => engine_help(&self.engine.state),
+        };
         let resp = ui
             .interact(r, Id::unique("rail-device"), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(engine_help(&self.engine.state));
+            .on_hover_text(tip);
         ui.painter().rect_filled(r, R_CARD, if resp.hovered() { HOVER } else { RAISED });
-        ui.painter().text(r.center(), Align2::CENTER_CENTER, ic::PC, icon(15.0), TEXT);
+        match &other {
+            Some(_) => {
+                let kind = self.pb.remote.as_ref().map_or("", |d| d.kind.as_str());
+                paint_device(ui.painter(), r.center(), 16.0, kind, TEXT);
+            }
+            None => {
+                ui.painter().text(r.center(), Align2::CENTER_CENTER, ic::PC, icon(15.0), TEXT);
+            }
+        }
         ui.painter().circle_filled(r.right_top() + vec2(-8.0, 8.0), 4.0, col);
         if resp.clicked() {
-            self.acts.push(Act::Go(Route::Settings));
+            self.acts.push(if other.is_some() { Act::Cmd(Cmd::PlayHere) } else { Act::Go(Route::Settings) });
         }
     }
 
     /// "Now playing on" card at the bottom of the sidebar; doubles as the player's status.
     pub(crate) fn device_card(&mut self, ui: &mut Ui, rect: Rect) {
+        if let Some(name) = self.other_device() {
+            return self.other_device_card(ui, rect, &name);
+        }
         let (status, col) = device_status(&self.engine.state, self.playing_where());
         let resp = ui
             .interact(rect, Id::unique("device-card"), Sense::click())
@@ -392,6 +409,41 @@ impl App {
         ui.painter().galley(pos2(rect.left() + 28.0, cy - g.size().y / 2.0), g, DIM);
         if resp.clicked() {
             self.acts.push(Act::Go(Route::Settings));
+        }
+    }
+
+    /// The device card while another device has the music: which one, and a way to bring the
+    /// music to this PC.
+    fn other_device_card(&mut self, ui: &mut Ui, rect: Rect, name: &str) {
+        let p = ui.painter();
+        p.rect_filled(rect, R_CARD, RAISED);
+        let ir = Rect::from_min_size(rect.min + vec2(10.0, 10.0), vec2(34.0, 34.0));
+        p.rect_filled(ir, 6, PANEL);
+        let kind = self.pb.remote.as_ref().map_or("", |d| d.kind.as_str());
+        paint_device(p, ir.center(), 16.0, kind, ACCENT_HOT);
+        let w = rect.right() - ir.right() - 20.0;
+        let g = line_galley(ui, name, semi(13.0), TEXT, w);
+        ui.painter().galley(pos2(ir.right() + 10.0, ir.center().y - 8.0 - g.size().y / 2.0), g, TEXT);
+        let state = if self.pb.playing { "Playing now" } else { "Paused" };
+        ui.painter().text(pos2(ir.right() + 10.0, ir.center().y + 9.0), Align2::LEFT_CENTER, state, body(11.5), DIM);
+        let sep = ir.bottom() + 10.0;
+        ui.painter().hline(rect.left() + 10.0..=rect.right() - 10.0, sep, Stroke::new(1.0, LINE_STRONG));
+
+        // The lower part is the button.
+        let row = Rect::from_min_max(pos2(rect.left() + 4.0, sep + 3.0), pos2(rect.right() - 4.0, rect.bottom() - 4.0));
+        let resp = ui
+            .interact(row, Id::unique("play-here"), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(format!("Move the music from {name} to Resona"));
+        if resp.hovered() {
+            ui.painter().rect_filled(row, 6, HOVER);
+        }
+        let col = if resp.hovered() { TEXT } else { ACCENT_HOT };
+        let cy = row.center().y;
+        ui.painter().text(pos2(rect.left() + 18.0, cy), Align2::CENTER_CENTER, ic::PC, icon(12.0), col);
+        ui.painter().text(pos2(rect.left() + 30.0, cy), Align2::LEFT_CENTER, "Play on this PC", semi(12.5), col);
+        if resp.clicked() {
+            self.acts.push(Act::Cmd(Cmd::PlayHere));
         }
     }
 }

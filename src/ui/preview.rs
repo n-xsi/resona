@@ -324,6 +324,14 @@ impl App {
         self.pb.queue = tracks.iter().skip(14).take(2).cloned().collect();
         self.pb.upcoming = tracks.iter().skip(3).take(10).cloned().collect();
         self.engine = EngineInfo { state: EngineState::Ready, version: "2.0.0.24".into() };
+        // RESONA_PREVIEW_REMOTE=<name>|<kind>: another device has the music ("Kitchen|speaker").
+        if let Ok(v) = std::env::var("RESONA_PREVIEW_REMOTE") {
+            let (name, kind) = v.split_once('|').unwrap_or((&v, "smartphone"));
+            self.pb.elsewhere = true;
+            self.pb.playing = true;
+            self.pb.remote =
+                (!name.is_empty()).then(|| crate::spotify::Device { name: name.into(), kind: kind.into() });
+        }
         match std::env::var("RESONA_PREVIEW").as_deref() {
             Ok("playlist") => self.route = Route::Playlist("p1".into()),
             Ok("library") => self.route = Route::Library,

@@ -5,6 +5,11 @@
 - **Music started on your phone stays there.** With Resona open, playing a song on another
   device could move it straight back to Resona. Now Resona starts nothing by itself while another
   device is playing, and the sidebar says "Playing on another device".
+- **See which device is playing, and bring the music here.** While another device has the music,
+  the card at the bottom of the sidebar shows which one, with **Play on this PC** to move it to
+  Resona where it left off. The full-screen player shows it at the top, and so does the device
+  button of the folded sidebar. The name comes from Spotify; when Spotify doesn't say, it's
+  "Another device".
 
 ## 0.5.3
 

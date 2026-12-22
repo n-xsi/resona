@@ -109,6 +109,8 @@ pub enum Cmd {
     /// Look up lyrics for a track (answered with `Ev::Lyrics`).
     Lyrics(Track),
     TogglePause,
+    /// Move playback from another device to this PC.
+    PlayHere,
     Next,
     Prev,
     Seek(u64),
@@ -301,6 +303,16 @@ pub struct Playback {
     pub rest_total: usize,
     /// Another device (a phone, say) is the one playing: what's shown is what plays there.
     pub elsewhere: bool,
+    /// Which device that is, when Spotify says.
+    pub remote: Option<Device>,
+}
+
+/// A Spotify Connect device other than this PC.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Device {
+    pub name: String,
+    /// Spotify's word for it, in lower case: "smartphone", "computer", "speaker", "tv", ...
+    pub kind: String,
 }
 
 impl Default for Playback {
@@ -321,6 +333,7 @@ impl Default for Playback {
             radio: false,
             rest_total: 0,
             elsewhere: false,
+            remote: None,
         }
     }
 }

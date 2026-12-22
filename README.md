@@ -233,7 +233,8 @@ the interface. Values: `home`, `playlist`, `library`, `local`, `artist`, `album`
 `queue`, `queue-page`, `history`, `lyrics`, `lyrics-ar`, `full`. `RESONA_PREVIEW_ART` can point to a folder of images to use as cover art,
 `RESONA_PREVIEW_BANNER` to a picture for the artist's banner, `RESONA_PREVIEW_SHELVES=1` adds
 shelves like Spotify's to Home, `RESONA_PREVIEW_AT` plays from that point (in ms),
-`RESONA_PREVIEW_IDLE=1` lets the full-screen controls hide,
+`RESONA_PREVIEW_IDLE=1` lets the full-screen controls hide, `RESONA_PREVIEW_REMOTE=name|kind`
+shows another device playing (kind as Spotify names it: `smartphone`, `speaker`, `computer`, ...),
 `RESONA_PREVIEW_UPDATE=ready` or `downloading` shows the update prompts, and
 `RESONA_PREVIEW_TAB` opens a settings tab. `RESONA_PREVIEW_SONGS` can point to a JSON file shaped
 like Resona's cached home page (`recent`, `top_tracks`, `all_time`, `top_artists`, `albums`) to

@@ -691,6 +691,18 @@ impl Api {
         })
     }
 
+    /// The device playing, if any and if it isn't Resona's.
+    pub(crate) async fn playing_device(&self) -> Result<Option<Device>> {
+        let v = self.get("/me/player").await?;
+        let Some(d) = v.get("device") else { return Ok(None) };
+        let text = |k: &str| d.get(k).and_then(|x| x.as_str()).unwrap_or("").to_owned();
+        let name = text("name");
+        if name.is_empty() || name == crate::soloist::DEVICE_NAME {
+            return Ok(None);
+        }
+        Ok(Some(Device { name, kind: text("type").to_lowercase() }))
+    }
+
     /// Start playback on Soloist through the Web API, which (unlike Soloist's own `play`)
     /// can start a context at a given track.
     pub(crate) async fn start_playback(&self, device: Option<&str>, body: Value) -> Result<()> {

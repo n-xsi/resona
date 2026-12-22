@@ -18,6 +18,8 @@ pub(crate) enum Internal {
     Radio(u64, Vec<Track>),
     /// Spotify's own recently played list, to fill in the history.
     Recent(Vec<crate::history::Played>),
+    /// Which device is playing (see `Backend::check_device`).
+    Device(std::result::Result<Option<Device>, String>),
 }
 
 pub(crate) struct Backend {
@@ -46,6 +48,11 @@ pub(crate) struct Backend {
     pub(crate) fix_asked: bool,
     /// Since when another device has been the one playing (see `set_active`).
     pub(crate) away_since: Option<Instant>,
+    /// When Spotify was last asked which device that is, whether it's still answering, and
+    /// whether it refused the last time.
+    pub(crate) device_at: Option<Instant>,
+    pub(crate) device_busy: bool,
+    pub(crate) device_failed: bool,
     /// Our next track, put in Spotify's queue so it follows the current one without a gap.
     pub(crate) handoff: Option<String>,
     /// The current track isn't part of the lineup (autoplay or another app).
@@ -84,6 +91,10 @@ pub(crate) struct Backend {
 const HANDOFF_MS: u64 = 10_000;
 /// Another device playing this long has taken over (see `Backend::note_elsewhere`).
 const AWAY: Duration = Duration::from_secs(3);
+/// While another device plays, Spotify is asked which one it is this often, or this often after
+/// it refused (see `Backend::check_device`).
+const DEVICE_EVERY: Duration = Duration::from_secs(15);
+const DEVICE_RETRY: Duration = Duration::from_secs(300);
 
 impl Backend {
     pub(crate) fn new(ctx: egui::Context, tx: std::sync::mpsc::Sender<Ev>) -> Self {
@@ -131,6 +142,9 @@ impl Backend {
             fix_at: None,
             fix_asked: false,
             away_since: None,
+            device_at: None,
+            device_busy: false,
+            device_failed: false,
             handoff: None,
             foreign_now: false,
             flushing: false,
@@ -197,6 +211,7 @@ impl Backend {
                 _ = tick.tick() => {
                     self.note_listen();
                     self.note_elsewhere();
+                    self.check_device(false);
                     if self.info.state == EngineState::Unpaired {
                         self.engine.command("get_auth_state", json!({}));
                     }
@@ -489,12 +504,42 @@ impl Backend {
             // Back before it counted as a move: Spotify can pass playback around for a moment
             // while starting it, and the lineup carries on.
             self.away_since = None;
+            self.pb.remote = None;
             return;
         }
         log::info!("this PC isn't the device playing");
         self.away_since = Some(Instant::now());
         self.fix_at = None;
         self.fix_asked = false;
+        self.check_device(true);
+    }
+
+    /// Ask Spotify which device is playing, while it isn't this PC: right away when `now` (unless
+    /// it refused not long ago), else every `DEVICE_EVERY`.
+    pub(crate) fn check_device(&mut self, now: bool) {
+        if !self.pb.elsewhere || self.device_busy || self.info.state != EngineState::Ready {
+            return;
+        }
+        let wait = if self.device_failed {
+            DEVICE_RETRY
+        } else if now {
+            Duration::ZERO
+        } else {
+            DEVICE_EVERY
+        };
+        if self.device_at.is_some_and(|t| t.elapsed() < wait) {
+            return;
+        }
+        self.device_busy = true;
+        self.device_at = Some(Instant::now());
+        let (api, tx) = (self.api.clone(), self.int_tx.clone());
+        tokio::spawn(async move {
+            // A moment for Spotify to catch up with the switch.
+            if now {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+            }
+            let _ = tx.send(Internal::Device(api.playing_device().await.map_err(|e| format!("{e:#}"))));
+        });
     }
 
     /// Called every few seconds: once another device has been playing for a while, what plays
@@ -636,6 +681,24 @@ impl Backend {
                         self.pb.position_ms = 0;
                         self.pb.stamp = Instant::now();
                         self.emit_pb();
+                    }
+                }
+            }
+            Internal::Device(found) => {
+                self.device_busy = false;
+                match found {
+                    Ok(d) => {
+                        self.device_failed = false;
+                        if self.pb.elsewhere && self.pb.remote != d {
+                            self.pb.remote = d;
+                            self.emit_pb();
+                        }
+                    }
+                    Err(e) => {
+                        if !self.device_failed {
+                            log::warn!("couldn't find out which device is playing: {e}");
+                        }
+                        self.device_failed = true;
                     }
                 }
             }
@@ -1296,6 +1359,18 @@ impl Backend {
                     self.pb.stamp = Instant::now();
                 }
                 self.emit_pb();
+            }
+            Cmd::PlayHere => {
+                if self.local_now || !self.ready() {
+                    return;
+                }
+                // Becoming the active device takes over what the other one was playing, where it
+                // was; if it was playing, it plays on here.
+                log::info!("moving playback to this PC");
+                self.engine.command("activate", json!({}));
+                if self.pb.playing {
+                    self.engine.command("play", json!({}));
+                }
             }
             Cmd::TogglePause => {
                 if self.pb.track.is_none() || !self.ready() {

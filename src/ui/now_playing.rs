@@ -361,6 +361,24 @@ impl App {
         if btn(ui, x - 100.0, ic::LYRICS, self.immersive_lyrics, tip, "fs-lyrics") {
             self.immersive_lyrics = !self.immersive_lyrics;
         }
+        // While another device has the music: which one, as a button that brings it here.
+        if let Some(name) = self.other_device() {
+            let g = line_galley(ui, &name, semi(13.0), TEXT, 200.0);
+            let right = x - 130.0;
+            let r = Rect::from_min_max(pos2(right - g.size().x - 58.0, cy - 20.0), pos2(right, cy + 20.0));
+            let resp = ui
+                .interact(r, Id::unique("fs-device"), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(format!("Playing on {name}. Click to play on this PC."));
+            ui.painter().rect_filled(r, 20, Color32::from_white_alpha(if resp.hovered() { 40 } else { 16 }));
+            let kind = self.pb.remote.as_ref().map_or("", |d| d.kind.as_str());
+            paint_device(ui.painter(), pos2(r.left() + 26.0, cy), 15.0, kind, ACCENT_HOT);
+            ui.painter().galley(pos2(r.left() + 42.0, cy - g.size().y / 2.0), g, TEXT);
+            held |= resp.hovered();
+            if resp.clicked() {
+                self.acts.push(Act::Cmd(Cmd::PlayHere));
+            }
+        }
         self.rest.held |= held;
     }
 }
