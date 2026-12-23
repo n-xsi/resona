@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.6
 
 - **Media keys on Linux.** Play, pause and skip with your keyboard's media keys, `playerctl` or
   your bar's player widget (MPRIS), also while Resona is on another workspace.
