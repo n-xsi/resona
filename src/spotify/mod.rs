@@ -109,6 +109,9 @@ pub enum Cmd {
     /// Look up lyrics for a track (answered with `Ev::Lyrics`).
     Lyrics(Track),
     TogglePause,
+    /// Play or pause, whichever it isn't doing already.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    SetPlaying(bool),
     /// Move playback from another device to this PC.
     PlayHere,
     Next,
@@ -413,6 +416,8 @@ pub fn dummy() -> (Handle, std::sync::mpsc::Receiver<Ev>) {
 pub fn start(ctx: egui::Context) -> (Handle, std::sync::mpsc::Receiver<Ev>) {
     let (tx, rx) = unbounded_channel();
     let (etx, erx) = std::sync::mpsc::channel();
+    #[cfg(target_os = "linux")]
+    let cmds = tx.clone();
     std::thread::Builder::new()
         .name("resona-backend".into())
         .spawn(move || {
@@ -421,7 +426,17 @@ pub fn start(ctx: egui::Context) -> (Handle, std::sync::mpsc::Receiver<Ev>) {
                 .enable_all()
                 .build()
                 .expect("tokio runtime");
-            rt.block_on(Backend::new(ctx, etx).run(rx));
+            #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+            let mut backend = Backend::new(ctx.clone(), etx);
+            #[cfg(target_os = "linux")]
+            {
+                backend.mpris = Some(crate::mpris::Mpris::start(cmds, ctx.clone()));
+            }
+            rt.block_on(backend.run(rx));
+            #[cfg(target_os = "linux")]
+            if crate::mpris::quit_requested() {
+                crate::mpris::finish_quit(&ctx);
+            }
         })
         .expect("spawn backend");
     (Handle { tx }, erx)

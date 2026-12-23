@@ -111,6 +111,31 @@ enum Act {
     Cmd(Cmd),
 }
 
+/// How much of the layout fits the window's width.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Fit {
+    /// Everything, as laid out for a normal window.
+    #[default]
+    Full,
+    /// The sidebar is folded to its rail, whatever the user chose.
+    Rail,
+    /// As `Rail`, and the player column is a bar along the bottom.
+    Bar,
+}
+
+impl Fit {
+    fn of(width: f32) -> Self {
+        // Without these the page between the sidebar and the player would shrink to nothing.
+        if width < 820.0 {
+            Fit::Bar
+        } else if width < 1040.0 {
+            Fit::Rail
+        } else {
+            Fit::Full
+        }
+    }
+}
+
 enum Phase {
     Starting,
     Setup { input: String, error: Option<String> },
@@ -122,6 +147,7 @@ pub struct App {
     be: Handle,
     rx: Receiver<Ev>,
     phase: Phase,
+    fit: Fit,
     me: Option<Me>,
     library: Vec<Playlist>,
     library_loaded: bool,
@@ -235,6 +261,7 @@ impl App {
             be,
             rx,
             phase: Phase::Starting,
+            fit: Fit::default(),
             me: None,
             library: Vec::new(),
             library_loaded: false,
@@ -721,6 +748,7 @@ impl eframe::App for App {
             crate::art::evict_unused(&ctx, Duration::from_secs(120));
         }
         self.auto_update(&ctx);
+        self.fit = Fit::of(ctx.content_rect().width());
         let ready = matches!(self.phase, Phase::Ready);
         if ready && self.immersive {
             self.shortcuts(&ctx);
@@ -785,12 +813,21 @@ impl eframe::App for App {
             .exact_size(self.side_w())
             .frame(Frame::new().fill(SIDEBAR))
             .show(ui, |ui| self.sidebar(ui));
-        egui::Panel::right("player")
-            .show_separator_line(false)
-            .resizable(false)
-            .exact_size(PLAYER_W)
-            .frame(Frame::new().fill(BG).inner_margin(Margin { left: 0, right: 20, top: 2, bottom: 20 }))
-            .show(ui, |ui| self.player_panel(ui));
+        if self.fit == Fit::Bar {
+            egui::Panel::bottom("player-bar")
+                .show_separator_line(false)
+                .resizable(false)
+                .exact_size(PLAYER_BAR_H)
+                .frame(Frame::new().fill(PANEL))
+                .show(ui, |ui| self.player_bar(ui));
+        } else {
+            egui::Panel::right("player")
+                .show_separator_line(false)
+                .resizable(false)
+                .exact_size(PLAYER_W)
+                .frame(Frame::new().fill(BG).inner_margin(Margin { left: 0, right: 20, top: 2, bottom: 20 }))
+                .show(ui, |ui| self.player_panel(ui));
+        }
         egui::CentralPanel::no_frame().frame(Frame::new().fill(BG)).show(ui, |ui| self.main_area(ui));
 
         // Preview only: an open context menu, to check its size.
@@ -821,5 +858,24 @@ impl eframe::App for App {
 
     fn on_exit(&mut self) {
         self.be.send(Cmd::Quit);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever the width, the page keeps enough room to be used.
+    #[test]
+    fn the_page_always_has_room() {
+        for w in (480..2600).step_by(10) {
+            let w = w as f32;
+            let page = match Fit::of(w) {
+                Fit::Full => w - SIDEBAR_W - PLAYER_W,
+                Fit::Rail => w - SIDEBAR_RAIL - PLAYER_W,
+                Fit::Bar => w - SIDEBAR_RAIL,
+            };
+            assert!(page >= 400.0, "{page} left at {w}");
+        }
     }
 }

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **Media keys on Linux.** Play, pause and skip with your keyboard's media keys, `playerctl` or
+  your bar's player widget (MPRIS), also while Resona is on another workspace.
+- **Fits narrow tiles.** In tiling window managers, a narrow Resona showed only the sidebar and
+  the player, with no page between them. Now the sidebar folds up when there's no room for it,
+  and in the narrowest windows the player is a bar along the bottom.
+- **"Restart now" after an update starts the new version** on Linux. It started the old one again.
+- **One Resona at a time** on Linux. Starting it twice made the two stop each other's player; now
+  the second start points to the one that's running.
+- **Your Spotify sign-in is readable only by you** on Linux. Other accounts on the same computer
+  could read the file.
+- **Arch packages** name everything Spotify's player needs, and building from source no longer
+  installs an empty debug package.
+
 ## 0.5.5
 
 - **Sharp covers.** The playing song's cover was sometimes blurry, in the Now Playing panel and

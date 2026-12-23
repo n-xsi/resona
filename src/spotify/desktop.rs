@@ -166,7 +166,7 @@ impl Desktop {
         let _ = std::fs::create_dir_all(config::data_dir());
         let w = WebLogin { client_id: CLIENT_ID.into(), refresh_token: refresh.into() };
         if let Ok(s) = serde_json::to_string(&w) {
-            let _ = std::fs::write(login_path(), s);
+            let _ = config::write_private(&login_path(), &s);
         }
     }
 

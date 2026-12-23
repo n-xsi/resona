@@ -6,6 +6,8 @@ mod history;
 mod lineup;
 mod local;
 mod model;
+#[cfg(target_os = "linux")]
+mod mpris;
 mod soloist;
 mod spotify;
 #[cfg(windows)]
@@ -49,10 +51,21 @@ fn graphics_backend() -> eframe::wgpu::Backends {
     if vulkan { wgpu::Backends::VULKAN } else { fallback }
 }
 
+/// Tiling window managers make windows any size, so on Linux the layout adapts (see
+/// `ui::Fit`), and floating windows may be as small as that goes.
+const MIN_SIZE: [f32; 2] = if cfg!(target_os = "linux") { [480.0, 480.0] } else { [1180.0, 720.0] };
+
 fn main() -> eframe::Result {
+    update::remember_exe();
     // After an update restart, let the previous instance close first.
     update::wait_for_previous(&std::env::args().collect::<Vec<_>>());
-    // Log to %LOCALAPPDATA%\\Resona\\resona.log (the release build has no console).
+    // Before anything is written: the log and Soloist's folder belong to the running one.
+    #[cfg(target_os = "linux")]
+    if std::env::var("RESONA_PREVIEW").is_err() && !mpris::claim_single_instance() {
+        return Ok(());
+    }
+    // Log to %LOCALAPPDATA%\\Resona\\resona.log, or ~/.cache/Resona/resona.log on Linux (the
+    // Windows release build has no console).
     let log_dir = config::cache_root();
     let _ = std::fs::create_dir_all(&log_dir);
     let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,resona=info"));
@@ -83,7 +96,7 @@ fn main() -> eframe::Result {
             // Matches resona.desktop on Linux, so the window gets Resona's icon and name.
             .with_app_id("resona")
             .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([1180.0, 720.0])
+            .with_min_inner_size(MIN_SIZE)
             .with_icon(icon())
             .with_decorations(false),
         ..Default::default()

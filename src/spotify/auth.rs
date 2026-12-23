@@ -42,7 +42,7 @@ pub(crate) fn load_web_login() -> WebLogin {
 pub(crate) fn save_web_login(w: &WebLogin) {
     let _ = std::fs::create_dir_all(config::data_dir());
     if let Ok(s) = serde_json::to_string(w) {
-        let _ = std::fs::write(web_login_path(), s);
+        let _ = config::write_private(&web_login_path(), &s);
     }
 }
 

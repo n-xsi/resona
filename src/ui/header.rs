@@ -21,7 +21,7 @@ impl App {
         }
 
         let cy = rect.center().y;
-        if self.side.collapsed {
+        if self.folded() {
             logo(ui, pos2(rect.left() + side_w / 2.0, cy), 10.0);
         } else {
             logo(ui, pos2(rect.left() + 36.0, cy), 10.0);
@@ -50,7 +50,10 @@ impl App {
             self.acts.push(Act::Forward);
         }
         ui.add_space(10.0);
-        let w = (ui.available_width() - 230.0).clamp(180.0, 380.0);
+        let bar = self.fit == Fit::Bar;
+        // What's beside it: settings and the account, which is only its picture in narrow windows.
+        let beside = if bar { 40.0 + 8.0 + 40.0 + 24.0 } else { 230.0 };
+        let w = (ui.available_width() - beside).clamp(if bar { 90.0 } else { 180.0 }, 380.0);
         let focus = std::mem::take(&mut self.search_focus);
         let r = search_field(ui, &mut self.search_q, "Search songs, artists, albums", w, h, focus);
         if r.changed() {
@@ -66,7 +69,7 @@ impl App {
         // player card's left edge and the account fills the rest up to the window buttons.
         let gap = 8.0;
         let col_left = ui.ctx().content_rect().right() - PLAYER_W;
-        let chip_w = (ui.max_rect().right() - col_left - h - gap).max(120.0);
+        let chip_w = if bar { h } else { (ui.max_rect().right() - col_left - h - gap).max(120.0) };
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             self.profile_chip(ui, chip_w);
@@ -94,15 +97,17 @@ impl App {
         if let Some(u) = model::pick_image(&me.images, 64) {
             art_image(ui, av, &u, 6);
         }
-        let g = line_galley(ui, &name, semi(13.0), TEXT, rect.right() - 30.0 - av.right() - 10.0);
-        ui.painter().galley(pos2(av.right() + 10.0, rect.center().y - g.size().y / 2.0), g, TEXT);
-        ui.painter().text(
-            pos2(rect.right() - 15.0, rect.center().y + 1.0),
-            Align2::CENTER_CENTER,
-            ic::DOWN,
-            icon(9.0),
-            DIM,
-        );
+        if w > 80.0 {
+            let g = line_galley(ui, &name, semi(13.0), TEXT, rect.right() - 30.0 - av.right() - 10.0);
+            ui.painter().galley(pos2(av.right() + 10.0, rect.center().y - g.size().y / 2.0), g, TEXT);
+            ui.painter().text(
+                pos2(rect.right() - 15.0, rect.center().y + 1.0),
+                Align2::CENTER_CENTER,
+                ic::DOWN,
+                icon(9.0),
+                DIM,
+            );
+        }
         if resp.clicked() {
             self.profile_open = !self.profile_open;
         }

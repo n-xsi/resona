@@ -226,7 +226,10 @@ impl App {
 /// Opens the file manager at a folder.
 pub(crate) fn open_folder(dir: &std::path::Path) {
     let program = if cfg!(windows) { "explorer" } else { "xdg-open" };
-    let _ = std::process::Command::new(program).arg(dir).spawn();
+    if let Ok(mut child) = std::process::Command::new(program).arg(dir).spawn() {
+        // Collect it when it ends, or Linux keeps a dead entry for it as long as Resona runs.
+        std::thread::spawn(move || child.wait());
+    }
 }
 
 /// Opens the file manager at the file (selected, on Windows).

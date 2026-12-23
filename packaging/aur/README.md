@@ -7,4 +7,7 @@ the package in an Arch Linux container, signs it with Resona's packaging key (th
 signed index to the `arch` release, Resona's pacman repository. It then installs it from there to
 check it. When the `AUR_SSH_KEY` secret is set, it also pushes the package to the AUR.
 
-Installed this way, Resona leaves updating to the package manager (`yay -Syu`, `paru`).
+The AUR push has never been set up, so `resona-bin` isn't on the AUR yet: it needs an AUR account,
+with the public half of the `AUR_SSH_KEY` key added to it.
+
+Installed this way, Resona leaves updating to the package manager (`sudo pacman -Syu`).

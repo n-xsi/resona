@@ -7,11 +7,15 @@ pkgdesc='A light, native Spotify client with synced lyrics and local files (need
 arch=('x86_64')
 url='https://resona.nxsi.dev'
 license=('MIT')
-depends=('alsa-lib' 'openssl' 'gcc-libs' 'glibc' 'libxkbcommon' 'libxkbcommon-x11' 'wayland'
+# libatomic and libpulse are for Soloist, Spotify's player, which Resona downloads on first use;
+# xdg-utils opens the browser to sign in.
+depends=('alsa-lib' 'openssl' 'libgcc' 'glibc' 'libxkbcommon' 'libxkbcommon-x11' 'wayland'
          'libx11' 'libxcursor' 'libxi' 'libxrandr' 'vulkan-icd-loader' 'libglvnd' 'fontconfig'
-         'hicolor-icon-theme')
-optdepends=('xdg-utils: open music folders in your file manager'
-            'pipewire-pulse: sound through PipeWire (or use PulseAudio)')
+         'libatomic' 'libpulse' 'xdg-utils' 'hicolor-icon-theme')
+optdepends=('pipewire-pulse: sound through PipeWire (or use PulseAudio)'
+            'pipewire-alsa: local files through PipeWire (pulseaudio-alsa for PulseAudio)'
+            'xdg-desktop-portal: choose music folders (with a backend for your desktop)'
+            'noto-fonts-cjk: Chinese, Japanese and Korean titles and lyrics')
 provides=('resona')
 conflicts=('resona')
 # The release binary is already stripped: no separate debug package.

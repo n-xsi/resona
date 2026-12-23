@@ -239,9 +239,11 @@ pub async fn save_key(key: &str) -> Result<()> {
 /// Run Soloist's pairing mode: it replaces the stored Connect session once the user picks
 /// "Resona" in a Spotify app, then exits. The daemon must not be running.
 pub async fn pair() -> Result<()> {
+    let mut cmd = Command::new(exe());
+    #[cfg(target_os = "linux")]
+    bind_to_app_on_spawn(&mut cmd);
     let mut child = hidden(
-        Command::new(exe())
-            .args(["--device-name", DEVICE_NAME, "--pair", "--data-dir"])
+        cmd.args(["--device-name", DEVICE_NAME, "--pair", "--data-dir"])
             .arg(data_dir())
             .stdin(Stdio::null())
             .stdout(Stdio::null())

@@ -13,8 +13,8 @@ const steps = [
   },
   {
     title: 'Add the repository',
-    text: 'Add these lines to the end of /etc/pacman.conf:',
-    code: '[resona]\nServer = https://resona.nxsi.dev/arch/$arch',
+    text: 'This adds it to the end of /etc/pacman.conf:',
+    code: "printf '\\n[resona]\\nServer = https://resona.nxsi.dev/arch/$arch\\n' | sudo tee -a /etc/pacman.conf",
   },
   {
     title: 'Install',

@@ -139,7 +139,7 @@ impl Updater {
     fn run_install(&self, r: Release) {
         let version = r.version.clone();
         self.set(State::Downloading { version: version.clone(), done: 0, total: r.size });
-        let swap = std::env::current_exe().map_err(anyhow::Error::from).and_then(|exe| {
+        let swap = exe().map_err(anyhow::Error::from).and_then(|exe| {
             download_and_swap(&r, &exe, |done, total| {
                 self.set(State::Downloading { version: version.clone(), done, total });
             })
@@ -159,6 +159,7 @@ impl Updater {
 }
 
 /// The installer's key under Uninstall (its AppId, see installer/resona.iss).
+#[cfg(windows)]
 const UNINSTALL_KEY: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{D9E05330-9B48-4FB9-BBD0-120B39FE3973}_is1";
 
@@ -182,10 +183,27 @@ fn note_installed_version(version: &str) {
     let _ = version;
 }
 
+/// Where this program was started from. Asking again after an update gives the wrong answer on
+/// Linux: it follows the running file, by then renamed to `resona.old`.
+static EXE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Called first thing in `main`, before anything can be renamed.
+pub fn remember_exe() {
+    let _ = exe();
+}
+
+fn exe() -> std::io::Result<PathBuf> {
+    if let Some(p) = EXE.get() {
+        return Ok(p.clone());
+    }
+    let p = std::env::current_exe()?;
+    Ok(EXE.get_or_init(|| p).clone())
+}
+
 /// Start the (new) exe and let this one close. The new process waits for this one to exit, so
 /// the two never run Spotify's player at the same time.
 pub fn restart() -> Result<()> {
-    let exe = std::env::current_exe()?;
+    let exe = exe()?;
     std::process::Command::new(exe).arg(WAIT_FLAG).arg(std::process::id().to_string()).spawn()?;
     Ok(())
 }
@@ -224,7 +242,7 @@ fn disabled_reason() -> Option<&'static str> {
     if cfg!(debug_assertions) {
         return Some("Updates are off in debug builds.");
     }
-    let exe = std::env::current_exe().ok()?;
+    let exe = exe().ok()?;
     // Built from a source checkout: updating would overwrite the developer's own build.
     if exe.ancestors().skip(1).any(|d| d.join("Cargo.toml").is_file()) {
         return Some("This copy was built from source; update it with git.");
@@ -247,7 +265,7 @@ fn work_dir() -> PathBuf {
 
 /// Remove what an earlier update left behind.
 fn cleanup() {
-    if let Ok(exe) = std::env::current_exe() {
+    if let Ok(exe) = exe() {
         let _ = std::fs::remove_file(old_exe(&exe));
     }
     let _ = std::fs::remove_dir_all(work_dir());
@@ -281,7 +299,7 @@ struct GhAsset {
     size: u64,
 }
 
-/// The latest release, if it's newer than `current` and has a Windows zip.
+/// The latest release, if it's newer than `current` and has a zip for this platform.
 fn latest(current: &str) -> Result<Option<Release>> {
     let rel: GhRelease = client()?
         .get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
@@ -403,7 +421,8 @@ mod tests {
         assert!(seen.get() > 0, "progress was reported");
         assert_eq!(std::fs::read(old_exe(&exe)).unwrap(), b"old build");
         let new = std::fs::read(&exe).unwrap();
-        assert!(new.len() > 1_000_000 && new.starts_with(b"MZ"), "a Windows executable is in place");
+        let magic: &[u8] = if cfg!(windows) { b"MZ" } else { b"\x7fELF" };
+        assert!(new.len() > 1_000_000 && new.starts_with(magic), "this platform's program is in place");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

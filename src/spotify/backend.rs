@@ -85,6 +85,9 @@ pub(crate) struct Backend {
     pub(crate) history_synced: bool,
     /// Playlist changes, made one after another by `Api::edit_playlists`.
     pub(crate) edits: UnboundedSender<edit::Job>,
+    /// Media keys and the desktop's player controls.
+    #[cfg(target_os = "linux")]
+    pub(crate) mpris: Option<crate::mpris::Mpris>,
 }
 
 /// How long before a song ends our next one is put in Spotify's queue.
@@ -162,6 +165,8 @@ impl Backend {
             play_at: 0,
             history_synced: false,
             edits: unbounded_channel().0,
+            #[cfg(target_os = "linux")]
+            mpris: None,
         }
     }
 
@@ -183,6 +188,10 @@ impl Backend {
             self.pb.rest_total = self.lineup.rest().len();
         }
         self.pb.autoplay = self.autoplay.clone();
+        #[cfg(target_os = "linux")]
+        if let Some(m) = &self.mpris {
+            m.update(&self.pb);
+        }
         self.emit(Ev::Playback(self.pb.clone()));
     }
 
@@ -1359,6 +1368,11 @@ impl Backend {
                     self.pb.stamp = Instant::now();
                 }
                 self.emit_pb();
+            }
+            Cmd::SetPlaying(on) => {
+                if self.pb.playing != on {
+                    Box::pin(self.handle(Cmd::TogglePause)).await;
+                }
             }
             Cmd::PlayHere => {
                 if self.local_now || !self.ready() {

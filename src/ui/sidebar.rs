@@ -4,7 +4,12 @@ use crate::ui::*;
 
 impl App {
     pub(crate) fn side_w(&self) -> f32 {
-        if self.side.collapsed { SIDEBAR_RAIL } else { SIDEBAR_W }
+        if self.folded() { SIDEBAR_RAIL } else { SIDEBAR_W }
+    }
+
+    /// Whether the sidebar is its rail: the user folded it, or the window is too narrow for it.
+    pub(crate) fn folded(&self) -> bool {
+        self.side.collapsed || self.fit != Fit::Full
     }
 
     /// Everything in the library (Liked Songs, playlists, saved albums, followed artists).
@@ -147,7 +152,7 @@ impl App {
             self.scan_local();
         }
         self.poll_folder_pick();
-        if self.side.collapsed {
+        if self.folded() {
             return self.sidebar_rail(ui);
         }
         let full = ui.max_rect();
@@ -327,7 +332,8 @@ impl App {
                 self.side_nav(i);
             }
         }
-        if rail_btn(ui, ic::PANE_OPEN, false, "Expand sidebar (Ctrl+B)").clicked() {
+        // No room to expand it in a narrow window (the Library page has everything).
+        if self.fit == Fit::Full && rail_btn(ui, ic::PANE_OPEN, false, "Expand sidebar (Ctrl+B)").clicked() {
             self.set_collapsed(false);
         }
         ui.add_space(6.0);

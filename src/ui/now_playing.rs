@@ -103,14 +103,17 @@ impl App {
         field.paint(&p);
         let backdrop = Backdrop::Field(field);
 
-        let lyrics_on = self.immersive_lyrics && track.is_some();
+        // The transport needs its room: narrow windows give it more of the width, and the narrowest
+        // all of it (the Lyrics page still has them).
+        let narrow = self.fit == Fit::Bar;
+        let lyrics_on = self.immersive_lyrics && track.is_some() && full.width() >= 600.0;
         let (left, right) = if lyrics_on {
-            let split = full.left() + full.width() * 0.46;
+            let split = full.left() + full.width() * if narrow { 0.54 } else { 0.46 };
             (
                 Rect::from_min_max(full.min, pos2(split, full.bottom())),
                 Some(Rect::from_min_max(
                     pos2(split + 20.0, full.top() + 56.0),
-                    pos2(full.right() - 80.0, full.bottom() - 64.0),
+                    pos2(full.right() - if narrow { 24.0 } else { 80.0 }, full.bottom() - 64.0),
                 )),
             )
         } else {

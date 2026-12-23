@@ -148,19 +148,7 @@ impl App {
         let pos = self.pb.position_now();
         let bar =
             Rect::from_min_max(pos2(card.left() + 62.0, progress_y - 8.0), pos2(card.right() - 62.0, progress_y + 8.0));
-        let frac = if dur > 0 { pos as f32 / dur as f32 } else { 0.0 };
-        let shown = self.seek_drag.unwrap_or(frac);
-        let (sresp, sf) = slider(ui, bar, shown, Id::unique("seek"), false);
-        if enabled && dur > 0 {
-            if let Some(f) = sf {
-                self.seek_drag = Some(f);
-            }
-            if sresp.drag_stopped() || sresp.clicked() {
-                if let Some(f) = self.seek_drag.take().or(sf) {
-                    self.acts.push(Act::Cmd(Cmd::Seek((f * dur as f32) as u64)));
-                }
-            }
-        }
+        let shown = self.seek_slider(ui, bar, pos, dur);
         let shown_ms = (shown * dur as f32) as u64;
         ui.painter().text(
             pos2(card.left() + 20.0, progress_y),
@@ -238,6 +226,98 @@ impl App {
             if q.height() > 110.0 {
                 self.up_next(ui, q);
             }
+        }
+    }
+
+    /// The song's progress, `pos` of `dur` ms, as a slider that seeks. Returns the part shown.
+    fn seek_slider(&mut self, ui: &mut Ui, rect: Rect, pos: u64, dur: u64) -> f32 {
+        let frac = if dur > 0 { pos as f32 / dur as f32 } else { 0.0 };
+        let shown = self.seek_drag.unwrap_or(frac);
+        let (resp, to) = slider(ui, rect, shown, Id::unique("seek"), false);
+        if dur > 0 {
+            if let Some(f) = to {
+                self.seek_drag = Some(f);
+            }
+            if resp.drag_stopped() || resp.clicked() {
+                if let Some(f) = self.seek_drag.take().or(to) {
+                    self.acts.push(Act::Cmd(Cmd::Seek((f * dur as f32) as u64)));
+                }
+            }
+        }
+        shown
+    }
+
+    /// The player as a bar along the bottom, for windows too narrow for its column: progress along
+    /// the top edge, the song (which opens the now-playing view) and the main controls.
+    pub(crate) fn player_bar(&mut self, ui: &mut Ui) {
+        let full = ui.max_rect();
+        let track = self.pb.track.clone();
+        let dur = track.as_ref().map(|t| t.duration_ms).unwrap_or(0);
+        let line =
+            Rect::from_min_max(pos2(full.left() + 14.0, full.top()), pos2(full.right() - 14.0, full.top() + 14.0));
+        self.seek_slider(ui, line, self.pb.position_now(), dur);
+        if self.pb.playing {
+            ui.ctx().request_repaint_after(Duration::from_millis(250));
+        }
+
+        let cy = full.top() + 43.0;
+        let ctl = |ui: &mut Ui, x: f32, glyph: &str, on: bool, tip: &str, id: &str| -> bool {
+            let r = Rect::from_center_size(pos2(x, cy), vec2(34.0, 34.0));
+            let resp = ui.interact(r, Id::unique(id), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            let col = if on {
+                ACCENT_HOT
+            } else if resp.hovered() {
+                TEXT
+            } else {
+                DIM
+            };
+            ui.painter().text(r.center(), Align2::CENTER_CENTER, glyph, icon(15.0), col);
+            resp.on_hover_text(tip).clicked()
+        };
+        let right = full.right() - 32.0;
+        if ctl(ui, right, ic::QUEUE, self.route == Route::Queue, "Queue", "b-queue") {
+            self.acts.push(Act::Go(Route::Queue));
+        }
+        if ctl(ui, right - 54.0, ic::NEXT, false, "Next", "b-next") {
+            self.acts.push(Act::Cmd(Cmd::Next));
+        }
+        if ctl(ui, right - 146.0, ic::PREV, false, "Previous", "b-prev") {
+            self.acts.push(Act::Cmd(Cmd::Prev));
+        }
+        let pr = Rect::from_center_size(pos2(right - 100.0, cy), vec2(40.0, 40.0));
+        let play = ui.interact(pr, Id::unique("b-play"), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+        ui.painter().circle_filled(pr.center(), if play.hovered() { 20.5 } else { 20.0 }, ACCENT);
+        if self.pb.loading && self.pb.playing {
+            spinner(ui.painter(), pr.center(), 7.0, ui.ctx().input(|i| i.time), ON_ACCENT);
+            ui.ctx().request_repaint_after(Duration::from_millis(30));
+        } else {
+            play_glyph(ui.painter(), pr.center(), 10.0, self.pb.playing, ON_ACCENT);
+        }
+        if play.clicked() {
+            self.acts.push(Act::Cmd(Cmd::TogglePause));
+        }
+
+        let song = Rect::from_min_max(pos2(full.left() + 14.0, cy - 23.0), pos2(right - 174.0, cy + 23.0));
+        let ar = Rect::from_min_size(song.min, vec2(46.0, 46.0));
+        let px = (ar.width() * ui.ctx().pixels_per_point()) as u32;
+        art(ui, ar, track.as_ref().and_then(|t| t.image(px)).as_deref(), R_ART, ic::NOTE);
+        let x = ar.right() + 12.0;
+        let (title, by) = match &track {
+            Some(t) => (t.name.clone(), t.artist_line()),
+            None => ("Nothing playing".into(), idle_message(&self.engine.state).to_owned()),
+        };
+        let g = line_galley(ui, &title, semi(14.0), TEXT, song.right() - x);
+        ui.painter().galley(pos2(x, cy - 19.0), g, TEXT);
+        let g = line_galley(ui, &by, body(12.0), DIM, song.right() - x);
+        ui.painter().galley(pos2(x, cy + 2.0), g, DIM);
+        if track.is_some()
+            && ui
+                .interact(song, Id::unique("b-song"), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text("Now playing view")
+                .clicked()
+        {
+            self.acts.push(Act::Immersive(true));
         }
     }
 

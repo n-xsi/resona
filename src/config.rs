@@ -96,6 +96,20 @@ impl Settings {
     }
 }
 
+/// Write a file only the user can read, for logins. (Windows' app data folder already is.)
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::File::options();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut f = o.open(path)?;
+    // The mode above is only for new files; earlier versions left theirs readable by everyone.
+    #[cfg(unix)]
+    f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    f.write_all(text.as_bytes())
+}
+
 pub fn valid_client_id(s: &str) -> bool {
     s.len() == 32 && s.chars().all(|c| c.is_ascii_alphanumeric())
 }
@@ -218,6 +232,19 @@ pub fn trim_dir(dir: &Path, limit: u64) {
 #[cfg(test)]
 mod update_mode_tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn logins_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("resona-private-{}", std::process::id()));
+        std::fs::write(&path, "an older, longer login").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&path, "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn older_settings_ask_before_updating() {
